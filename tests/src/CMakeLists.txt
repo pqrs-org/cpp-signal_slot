@@ -11,3 +11,13 @@ target_include_directories(signal_slot_test SYSTEM PRIVATE ../../vendor/vendor/i
 target_link_libraries(signal_slot_test PRIVATE Threads::Threads)
 add_test(NAME signal_slot_test COMMAND signal_slot_test)
 set_tests_properties(signal_slot_test PROPERTIES TIMEOUT 10)
+
+add_test(
+  NAME signal_slot_cmake_consumer_test
+  COMMAND "${CMAKE_CTEST_COMMAND}"
+          --build-and-test "${CMAKE_CURRENT_SOURCE_DIR}/cmake_consumer"
+                           "${CMAKE_CURRENT_BINARY_DIR}/cmake_consumer"
+          --build-generator "${CMAKE_GENERATOR}"
+          --build-options "-DSIGNAL_SLOT_SOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/../.."
+                          -DBUILD_TESTING=ON
+)

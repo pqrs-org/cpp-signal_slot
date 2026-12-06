@@ -7,10 +7,12 @@
 #include <boost/ut.hpp>
 #include <cstddef>
 #include <cstdlib>
+#include <functional>
 #include <latch>
 #include <memory>
 #include <pqrs/signal_slot.hpp>
 #include <thread>
+#include <utility>
 
 namespace pqrs::signal_slot::test {
 inline void run_connection_test() {
@@ -41,6 +43,67 @@ inline void run_connection_test() {
     expect(changed() == 0);
     explicit_connection = changed.connect([] {});
     expect(changed() == 1);
+  };
+
+  "empty callbacks are rejected during connection"_test = [] {
+    signal<void()> changed;
+    void (*function_pointer)() = nullptr;
+    auto null_function = changed.connect(function_pointer);
+    auto empty_function = changed.connect(std::function<void()>{});
+    expect(!null_function.connected());
+    expect(!empty_function.connected());
+    expect(changed.empty());
+    null_function.disconnect();
+    empty_function.disconnect();
+
+    unsigned int calls = 0;
+    auto connected = changed.connect(std::function<void()>([&] { ++calls; }));
+    expect(connected.connected());
+    expect(changed() == 1);
+    expect(calls == 1);
+    connected.disconnect();
+
+    expect(changed.connect(+[] {}).connected());
+    expect(changed() == 1);
+
+    struct observer final {
+      void on_change() const {
+      }
+    };
+    signal<void(const observer&)> observed;
+    void (observer::*member_pointer)() const = nullptr;
+    auto null_member = observed.connect(member_pointer);
+    expect(!null_member.connected());
+    expect(observed.empty());
+    null_member.disconnect();
+    expect(observed.connect(&observer::on_change).connected());
+    expect(observed(observer{}) == 1);
+  };
+
+  "a handler can destroy the publisher while being connected"_test = [] {
+    struct handler final {
+      explicit handler(std::unique_ptr<signal<void()>>& publisher) noexcept
+          : publisher(publisher) {
+      }
+
+      handler(handler&& other) noexcept
+          : publisher(other.publisher) {
+        publisher.reset();
+      }
+
+      void operator()() const {
+        std::abort();
+      }
+
+      std::unique_ptr<signal<void()>>& publisher;
+    };
+
+    auto changed = std::make_unique<signal<void()>>();
+    auto earlier = changed->connect([] { std::abort(); });
+    auto later = changed->connect(handler(changed));
+    expect(!changed);
+    expect(!earlier.connected());
+    expect(!later.connected());
   };
 
   "destruction of captures can reenter subscription management"_test = [] {
