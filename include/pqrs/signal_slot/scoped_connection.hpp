@@ -8,9 +8,10 @@
 #include <utility>
 
 namespace pqrs::signal_slot {
-// Destruction and replacement disconnect the subscription and wait for its
-// running callbacks to finish. Doing either from its own callback calls
-// std::abort(). Avoid circular waits between threads during callback delivery.
+// Destruction and reset disconnect the subscription, wait for its callback
+// to finish, and destroy the handler and its captures before returning.
+// Calling either from that callback or its handler's destruction calls
+// std::abort(). Avoid circular waits involving callbacks or capture destructors.
 // Destroy or reset the connection before destroying objects the callback borrows.
 class scoped_connection final {
 public:
@@ -30,9 +31,7 @@ public:
   }
 
   ~scoped_connection() {
-    if (auto state = subscription_.state_.lock()) {
-      state->disconnect_and_wait();
-    }
+    subscription_.disconnect_and_wait();
   }
 
   [[nodiscard]] bool connected() const noexcept {
@@ -57,9 +56,18 @@ public:
 private:
   friend class scoped_connections;
 
-  void abort_if_invoking_on_this_thread() const noexcept {
+  void abort_if_active_on_this_thread() const noexcept {
+    if (subscription_.lifetime_) {
+      subscription_.lifetime_->abort_if_destroying_on_this_thread();
+    }
     if (auto state = subscription_.state_.lock()) {
       state->abort_if_invoking_on_this_thread();
+    }
+  }
+
+  void disable() const noexcept {
+    if (auto state = subscription_.state_.lock()) {
+      state->disable();
     }
   }
 

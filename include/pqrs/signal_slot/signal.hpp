@@ -10,6 +10,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <pqrs/gsl.hpp>
 #include <pqrs/signal_slot/scoped_connection.hpp>
 #include <type_traits>
@@ -48,12 +49,12 @@ class signal<void(Args...)> final {
   struct state;
 
   struct slot_base : detail::connection_state {
-    explicit slot_base(std::weak_ptr<state> owner) noexcept
+    explicit slot_base(std::weak_ptr<state> owner)
         : owner_(std::move(owner)) {
     }
 
     void disconnect() noexcept override {
-      if (connected.exchange(false)) {
+      if (mark_disconnected()) {
         if (auto owner = owner_.lock()) {
           // connection::disconnect retains this slot until after unlocking.
           std::lock_guard lock(owner->mutex);
@@ -73,15 +74,40 @@ class signal<void(Args...)> final {
     template <typename Function>
     slot(std::weak_ptr<state> owner, Function&& function)
         : slot_base(std::move(owner)),
-          handler_(std::forward<Function>(function)) {
+          handler_(std::make_unique<stored_handler>(*this->lifetime, std::forward<Function>(function))) {
     }
 
     void invoke(const Args&... args) override {
-      std::invoke(handler_, static_cast<Args>(args)...);
+      std::invoke(*handler_->function, static_cast<Args>(args)...);
+    }
+
+    void destroy_handler() noexcept override {
+      // Release the invocation lock before running user capture destructors.
+      auto removed = [&] {
+        std::lock_guard lock(this->invocation_mutex_);
+        return std::move(handler_);
+      }();
     }
 
   private:
-    Handler handler_;
+    struct stored_handler final {
+      template <typename Function>
+      stored_handler(detail::handler_lifetime& lifetime, Function&& function)
+          : lifetime(lifetime),
+            function(std::in_place, std::forward<Function>(function)) {
+      }
+
+      ~stored_handler() {
+        lifetime.begin_destruction();
+        function.reset();
+        lifetime.finish_destruction();
+      }
+
+      detail::handler_lifetime& lifetime;
+      std::optional<Handler> function;
+    };
+
+    std::unique_ptr<stored_handler> handler_;
   };
 
   using slot_list = std::vector<not_null_shared_ptr_t<slot_base>>;
@@ -127,7 +153,7 @@ public:
   [[nodiscard]] bool empty() const {
     std::lock_guard lock(state_->mutex);
     return std::ranges::none_of(state_->slots, [](const auto& slot) {
-      return slot->connected.load();
+      return slot->connected();
     });
   }
 
@@ -155,7 +181,7 @@ public:
     std::size_t invoked = 0;
     for (const auto& slot : snapshot) {
       detail::connection_state::invocation invocation(*slot);
-      if (slot->connected.load()) {
+      if (slot->connected()) {
         slot->invoke(args...);
         ++invoked;
       }
@@ -171,7 +197,7 @@ private:
       std::lock_guard lock(state_->mutex);
       state_->closed |= close;
       for (const auto& slot : state_->slots) {
-        slot->connected.store(false);
+        slot->mark_disconnected();
       }
       disconnected.swap(state_->slots);
     }

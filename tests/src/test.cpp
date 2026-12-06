@@ -7,6 +7,7 @@
 #include <csignal>
 #include <cstdlib>
 #include <latch>
+#include <memory>
 #include <optional>
 #include <pqrs/signal_slot.hpp>
 #include <string_view>
@@ -25,6 +26,15 @@ int main(int argc, char* argv[]) {
       std::optional<signal_slot::scoped_connection> scoped;
       scoped.emplace(changed.connect([&] { scoped.reset(); }));
       changed();
+    }
+
+    if (std::string_view(argv[1]) == "--scoped-connection-capture-self-reset") {
+      signal_slot::signal<void()> changed;
+      signal_slot::scoped_connection subscription;
+      auto capture = std::shared_ptr<void>(nullptr, [&](void*) { subscription.reset(); });
+      subscription = changed.connect([capture] {});
+      capture.reset();
+      changed.disconnect_all_slots();
     }
 
     if (std::string_view(argv[1]) == "--scoped-connections-self-reset") {

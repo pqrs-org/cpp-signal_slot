@@ -8,7 +8,8 @@
 
 // Keep each signal::connect() result for as long as its callback is needed.
 // Use scoped_connection for one subscription or scoped_connections for several.
-// Reset and destruction disconnect those subscriptions and wait for running callbacks.
+// Reset and destruction wait for the disconnected subscriptions' callbacks
+// to finish and destroy their handlers and captures before returning.
 //
 // Several subscriptions owned by a subscriber
 //

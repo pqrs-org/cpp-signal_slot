@@ -8,13 +8,52 @@
 #include <cstdlib>
 #include <memory>
 #include <mutex>
+#include <pqrs/gsl.hpp>
 #include <utility>
 
 namespace pqrs::signal_slot {
 namespace detail {
+// The handle can observe destruction even after the last slot owner is gone.
+class handler_lifetime final {
+public:
+  void begin_destruction() noexcept {
+    destruction_.store(&thread_token_);
+  }
+
+  void finish_destruction() noexcept {
+    destruction_.store(&finished_token_);
+    destruction_.notify_all();
+  }
+
+  void abort_if_destroying_on_this_thread() const noexcept {
+    if (destruction_.load() == &thread_token_) {
+      std::abort();
+    }
+  }
+
+  void wait_until_destroyed() const noexcept {
+    auto phase = destruction_.load();
+    while (phase != &finished_token_) {
+      if (phase == &thread_token_) {
+        std::abort();
+      }
+      destruction_.wait(phase);
+      phase = destruction_.load();
+    }
+  }
+
+private:
+  inline static thread_local char thread_token_{0};
+  inline static char finished_token_{0};
+  std::atomic<const char*> destruction_{nullptr};
+};
+
 struct connection_state {
   virtual ~connection_state() = default;
   virtual void disconnect() noexcept = 0;
+  virtual void destroy_handler() noexcept = 0;
+
+  const not_null_shared_ptr_t<handler_lifetime> lifetime = std::make_shared<handler_lifetime>();
 
   class invocation final {
   public:
@@ -50,16 +89,30 @@ struct connection_state {
     }
   }
 
-  void disconnect_and_wait() noexcept {
-    abort_if_invoking_on_this_thread();
-    disconnect();
-    std::lock_guard lock(invocation_mutex_);
+  [[nodiscard]] bool connected() const noexcept {
+    return status_.load() == status::connected;
   }
 
-  std::atomic<bool> connected{true};
+  void disable() noexcept {
+    auto expected = status::connected;
+    status_.compare_exchange_strong(expected, status::disabled);
+  }
+
+  bool mark_disconnected() noexcept {
+    return status_.exchange(status::disconnected) != status::disconnected;
+  }
+
+protected:
+  std::recursive_mutex invocation_mutex_;
 
 private:
-  std::recursive_mutex invocation_mutex_;
+  enum class status {
+    connected,
+    disabled,
+    disconnected,
+  };
+
+  std::atomic<status> status_{status::connected};
 };
 } // namespace detail
 
@@ -74,7 +127,7 @@ public:
 
   [[nodiscard]] bool connected() const noexcept {
     if (auto state = state_.lock()) {
-      return state->connected.load();
+      return state->connected();
     }
     return false;
   }
@@ -92,10 +145,23 @@ private:
   friend class signal;
   friend class scoped_connection;
 
-  explicit connection(std::weak_ptr<detail::connection_state> state) noexcept
-      : state_(std::move(state)) {
+  explicit connection(const std::shared_ptr<detail::connection_state>& state) noexcept
+      : state_(state),
+        lifetime_(state->lifetime.get()) {
+  }
+
+  void disconnect_and_wait() const noexcept {
+    if (auto state = state_.lock()) {
+      state->abort_if_invoking_on_this_thread();
+      state->disconnect();
+      state->destroy_handler();
+    }
+    if (lifetime_) {
+      lifetime_->wait_until_destroyed();
+    }
   }
 
   std::weak_ptr<detail::connection_state> state_;
+  std::shared_ptr<detail::handler_lifetime> lifetime_;
 };
 } // namespace pqrs::signal_slot

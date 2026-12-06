@@ -104,6 +104,73 @@ inline void run_connection_test() {
     verify_wait([](auto& scoped) { scoped->reset(); });
   };
 
+  "reset destroys captures while a later callback is running"_test = [] {
+    using namespace std::chrono_literals;
+
+    signal<void()> changed;
+    std::latch later_entered{1};
+    std::latch resume_later{1};
+    std::weak_ptr<int> capture;
+    scoped_connection first;
+    {
+      auto resource = std::make_shared<int>(42);
+      capture = resource;
+      first = changed.connect([resource] {});
+    }
+    auto later = changed.connect([&] {
+      later_entered.count_down();
+      resume_later.wait();
+    });
+
+    std::jthread emitter([&] { changed(); });
+    later_entered.wait();
+    std::promise<bool> reset_finished;
+    auto completion = reset_finished.get_future();
+    std::jthread resetter([&] {
+      first.reset();
+      reset_finished.set_value(capture.expired());
+    });
+    const auto reset_while_later_running = completion.wait_for(1s);
+    resume_later.count_down();
+    resetter.join();
+    emitter.join();
+
+    expect(reset_while_later_running == std::future_status::ready);
+    expect(completion.get());
+  };
+
+  "reset waits when another thread is destroying captures"_test = [] {
+    using namespace std::chrono_literals;
+
+    signal<void()> changed;
+    std::latch cleanup_entered{1};
+    std::latch resume_cleanup{1};
+    std::latch reset_started{1};
+    auto capture = std::shared_ptr<void>(nullptr, [&](void*) {
+      cleanup_entered.count_down();
+      resume_cleanup.wait();
+    });
+    auto subscription = changed.connect([capture] {});
+    capture.reset();
+
+    std::jthread disconnecter([&] { changed.disconnect_all_slots(); });
+    cleanup_entered.wait();
+    std::promise<void> reset_finished;
+    auto completion = reset_finished.get_future();
+    std::jthread resetter([&] {
+      reset_started.count_down();
+      subscription.reset();
+      reset_finished.set_value();
+    });
+    reset_started.wait();
+    const auto reset_while_cleanup_running = completion.wait_for(250ms);
+    resume_cleanup.count_down();
+    resetter.join();
+    disconnecter.join();
+
+    expect(reset_while_cleanup_running == std::future_status::timeout);
+  };
+
   "group reset disconnects every subscription before waiting"_test = [] {
     using namespace std::chrono_literals;
 
@@ -148,6 +215,25 @@ inline void run_connection_test() {
       subscriptions.add(second.connect([] {}));
       expect(second() == 1);
     }
+    expect(second.empty());
+  };
+
+  "group reset disables later subscriptions before destroying captures"_test = [] {
+    signal<void()> first;
+    signal<void()> second;
+    std::size_t reentrant_invocations = 1;
+    auto capture = std::shared_ptr<void>(nullptr, [&](void*) {
+      reentrant_invocations = second();
+    });
+
+    scoped_connections subscriptions;
+    subscriptions.add(first.connect([capture] {}));
+    subscriptions.add(second.connect([] {}));
+    capture.reset();
+
+    subscriptions.reset();
+    expect(reentrant_invocations == 0);
+    expect(first.empty());
     expect(second.empty());
   };
 

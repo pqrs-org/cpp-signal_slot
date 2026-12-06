@@ -9,9 +9,10 @@
 #include <vector>
 
 namespace pqrs::signal_slot {
-// Owns subscriptions as a group. Reset and destruction disconnect all
-// subscriptions before waiting for their running callbacks to finish.
-// Calling either from one of those callbacks calls std::abort().
+// Owns subscriptions as a group. Reset and destruction disable all
+// subscriptions before waiting for their callbacks and destroying their captures.
+// Calling reset or destruction from a callback or its handler's destruction
+// calls std::abort().
 class scoped_connections final {
 public:
   scoped_connections() = default;
@@ -33,7 +34,11 @@ public:
     // Callback captures can reenter subscription management during teardown.
     auto subscriptions = std::exchange(subscriptions_, {});
     for (const auto& subscription : subscriptions) {
-      subscription.abort_if_invoking_on_this_thread();
+      subscription.abort_if_active_on_this_thread();
+    }
+    // Removing a slot can destroy its captures and emit another signal.
+    for (const auto& subscription : subscriptions) {
+      subscription.disable();
     }
     for (const auto& subscription : subscriptions) {
       subscription.disconnect();
