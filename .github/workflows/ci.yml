@@ -1,0 +1,22 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+jobs:
+  build:
+    runs-on: macos-latest
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+      - name: example
+        run: make -C example run
+      - name: tests
+        env:
+          CXXFLAGS: -Wall -Wextra -Werror -fsanitize=address,undefined
+        run: make -C tests

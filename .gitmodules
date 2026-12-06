@@ -1,0 +1,3 @@
+[submodule "vendor/vendor-package-manager"]
+	path = vendor/vendor-package-manager
+	url = https://github.com/pqrs-org/vendor-package-manager.git
