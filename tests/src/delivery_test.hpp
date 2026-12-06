@@ -5,11 +5,16 @@
 // (See https://www.boost.org/LICENSE_1_0.txt)
 
 #include <boost/ut.hpp>
+#include <chrono>
+#include <cstddef>
 #include <cstdlib>
+#include <future>
+#include <latch>
 #include <memory>
 #include <pqrs/signal_slot.hpp>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -107,6 +112,44 @@ inline void run_delivery_test() {
     expect(changed(*source) == 2);
     expect(!source);
     expect(received == expected);
+  };
+
+  "concurrent emissions of the same signal are serialized"_test = [] {
+    using namespace std::chrono_literals;
+
+    signal<void(int)> changed;
+    std::latch first_entered{1};
+    std::latch release_first{1};
+    std::latch second_started{1};
+    std::promise<void> second_entered;
+    auto second_entry = second_entered.get_future();
+
+    changed.connect([&](int value) {
+      if (value == 1) {
+        first_entered.count_down();
+        release_first.wait();
+      } else {
+        second_entered.set_value();
+      }
+    });
+
+    std::size_t first_invoked = 0;
+    std::size_t second_invoked = 0;
+    std::jthread first([&] { first_invoked = changed(1); });
+    first_entered.wait();
+    std::jthread second([&] {
+      second_started.count_down();
+      second_invoked = changed(2);
+    });
+    second_started.wait();
+    const auto second_entry_before_release = second_entry.wait_for(250ms);
+    release_first.count_down();
+    first.join();
+    second.join();
+
+    expect(second_entry_before_release == std::future_status::timeout);
+    expect(first_invoked == 1);
+    expect(second_invoked == 1);
   };
 
   "recursive delivery and disconnection"_test = [] {

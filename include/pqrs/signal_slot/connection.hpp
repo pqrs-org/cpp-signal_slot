@@ -52,46 +52,4 @@ private:
 
   std::weak_ptr<detail::connection_state> state_;
 };
-
-class scoped_connection final {
-public:
-  scoped_connection() noexcept = default;
-
-  scoped_connection(connection subscription) noexcept
-      : subscription_(std::move(subscription)) {
-  }
-
-  scoped_connection(scoped_connection&&) noexcept = default;
-
-  scoped_connection& operator=(scoped_connection&& other) noexcept {
-    if (this != &other) {
-      reset(std::move(other.subscription_));
-    }
-    return *this;
-  }
-
-  ~scoped_connection() {
-    disconnect();
-  }
-
-  [[nodiscard]] bool connected() const noexcept {
-    return subscription_.connected();
-  }
-
-  void disconnect() const noexcept {
-    subscription_.disconnect();
-  }
-
-  void reset(connection subscription = {}) noexcept {
-    auto previous = std::exchange(subscription_, std::move(subscription));
-    previous.disconnect();
-  }
-
-  [[nodiscard]] connection release() noexcept {
-    return std::move(subscription_);
-  }
-
-private:
-  connection subscription_;
-};
 } // namespace pqrs::signal_slot

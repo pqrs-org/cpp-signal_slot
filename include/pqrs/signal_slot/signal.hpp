@@ -33,8 +33,11 @@ template <typename Signature>
 } // namespace detail
 
 // Delivers synchronously on the calling thread in registration order.
-// Serialize emissions of each signal. Callbacks may emit recursively, and
-// subscription operations can run concurrently with delivery.
+// Each signal serializes emissions. Callbacks may emit recursively on the same
+// thread, and subscription operations can run concurrently with delivery.
+// Avoid circular waits between threads during delivery. For example, if two
+// callbacks on different threads synchronously emit each other's active
+// signals, both threads deadlock.
 template <typename... Args>
 class signal<void(Args...)> final {
   static_assert(((!std::is_rvalue_reference_v<Args> &&
@@ -85,6 +88,7 @@ class signal<void(Args...)> final {
 
   struct state final {
     std::mutex mutex;
+    std::recursive_mutex emission_mutex;
     slot_list slots;
     bool closed{false};
   };
@@ -136,13 +140,16 @@ public:
   // The emission owns value arguments, and each invoked slot receives its
   // own copy. Keep explicitly referenced arguments alive until it returns.
   std::size_t operator()(Args... args) const {
+    // Keep the emission mutex alive if a callback destroys the publisher.
+    auto owner = state_;
+    // Release the emission lock before destroying any remaining handler captures.
     slot_list snapshot;
+    std::lock_guard emission_lock(owner->emission_mutex);
     {
-      std::lock_guard lock(state_->mutex);
-      snapshot = state_->slots;
+      std::lock_guard lock(owner->mutex);
+      snapshot = owner->slots;
     }
 
-    // A callback can destroy the publisher. Only the snapshot is used here.
     std::size_t invoked = 0;
     for (const auto& slot : snapshot) {
       if (slot->connected.load()) {

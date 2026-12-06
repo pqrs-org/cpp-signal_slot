@@ -20,4 +20,5 @@ add_test(
           --build-generator "${CMAKE_GENERATOR}"
           --build-options "-DSIGNAL_SLOT_SOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/../.."
                           -DBUILD_TESTING=ON
+          --test-command consumer
 )

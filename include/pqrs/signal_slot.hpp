@@ -7,4 +7,5 @@
 // (See https://www.boost.org/LICENSE_1_0.txt)
 
 #include <pqrs/signal_slot/connection.hpp>
+#include <pqrs/signal_slot/scoped_connection.hpp>
 #include <pqrs/signal_slot/signal.hpp>

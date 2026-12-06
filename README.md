@@ -7,7 +7,7 @@ A header-only C++23 signal and slot library.
 
 ## Install
 
-Copy the `include/pqrs` directory into your include directory. Also make the `pqrs/gsl.hpp` and `gsl/` headers available on your include path. Both are provided under `vendor/vendor/include`.
+Copy the `include/pqrs` directory into your include directory.
 
 ## Requirements
 
