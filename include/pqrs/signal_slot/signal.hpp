@@ -152,6 +152,7 @@ public:
 
     std::size_t invoked = 0;
     for (const auto& slot : snapshot) {
+      detail::connection_state::invocation invocation(*slot);
       if (slot->connected.load()) {
         slot->invoke(args...);
         ++invoked;

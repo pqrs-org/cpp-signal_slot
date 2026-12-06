@@ -5,11 +5,14 @@
 // (See https://www.boost.org/LICENSE_1_0.txt)
 
 #include <boost/ut.hpp>
+#include <chrono>
 #include <cstddef>
 #include <cstdlib>
 #include <functional>
+#include <future>
 #include <latch>
 #include <memory>
+#include <optional>
 #include <pqrs/signal_slot.hpp>
 #include <thread>
 #include <utility>
@@ -43,6 +46,56 @@ inline void run_connection_test() {
     expect(changed() == 0);
     explicit_connection = changed.connect([] {});
     expect(changed() == 1);
+  };
+
+  "scoped connection release leaves the subscription connected"_test = [] {
+    signal<void()> changed;
+    connection released;
+    unsigned int calls = 0;
+    {
+      scoped_connection scoped = changed.connect([&] { ++calls; });
+      released = scoped.release();
+      expect(!scoped.connected());
+    }
+
+    expect(released.connected());
+    expect(changed() == 1);
+    expect(calls == 1);
+    released.disconnect();
+    expect(changed() == 0);
+  };
+
+  "scoped connection destruction waits after explicit disconnection"_test = [] {
+    using namespace std::chrono_literals;
+
+    signal<void()> changed;
+    std::latch entered{1};
+    std::latch resume{1};
+    std::latch destruction_started{1};
+    std::promise<void> destroyed;
+    auto destruction = destroyed.get_future();
+    std::optional<scoped_connection> scoped;
+    scoped.emplace(changed.connect([&] {
+      scoped->disconnect();
+      entered.count_down();
+      resume.wait();
+    }));
+
+    std::jthread emitter([&] { changed(); });
+    entered.wait();
+    std::jthread destroyer([&] {
+      destruction_started.count_down();
+      scoped.reset();
+      destroyed.set_value();
+    });
+    destruction_started.wait();
+    const auto destroyed_while_running = destruction.wait_for(250ms);
+    resume.count_down();
+    emitter.join();
+    destroyer.join();
+
+    expect(destroyed_while_running == std::future_status::timeout);
+    expect(changed.empty());
   };
 
   "empty callbacks are rejected during connection"_test = [] {
