@@ -329,9 +329,10 @@ inline void run_connection_test() {
     std::latch entered{1};
     std::latch release{1};
     auto first = changed.connect([&] {
-      entered.count_down();
-      release.wait();
-    }).release();
+                          entered.count_down();
+                          release.wait();
+                        })
+                     .release();
     auto later = changed.connect([] { std::abort(); });
 
     std::size_t invoked = 0;
