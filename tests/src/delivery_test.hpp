@@ -25,14 +25,15 @@ inline void run_delivery_test() {
 
   "changes to subscriptions during delivery"_test = [] {
     signal<void(int)> changed;
-    connection later;
+    scoped_connection later;
+    scoped_connection added_during_delivery;
     std::vector<int> calls;
 
-    changed.connect([&](int value) {
+    auto first = changed.connect([&](int value) {
       calls.push_back(value);
       later.disconnect();
       if (value == 1) {
-        changed.connect([&](int next) { calls.push_back(next * 10); });
+        added_during_delivery = changed.connect([&](int next) { calls.push_back(next * 10); });
       }
     });
     later = changed.connect([&](int) { std::abort(); });
@@ -46,11 +47,11 @@ inline void run_delivery_test() {
   "mutable and move only handlers"_test = [] {
     signal<void(std::string, int&)> changed;
     std::vector<std::string> messages;
-    changed.connect([counter = std::make_unique<int>(0), &messages](std::string message, int& count) {
+    auto first = changed.connect([counter = std::make_unique<int>(0), &messages](std::string message, int& count) {
       count += ++*counter;
       messages.push_back(std::move(message));
     });
-    changed.connect([count = 0, &messages](std::string message, int& total) mutable {
+    auto second = changed.connect([count = 0, &messages](std::string message, int& total) mutable {
       total += ++count;
       messages.push_back(std::move(message));
     });
@@ -85,12 +86,12 @@ inline void run_delivery_test() {
     expect(changed(value) == 0);
     expect(copies == 1);
 
-    changed.connect([](argument) {});
+    auto first = changed.connect([](argument) {});
     copies = 0;
     expect(changed(value) == 1);
     expect(copies == 2);
 
-    changed.connect([](argument) {});
+    auto second = changed.connect([](argument) {});
     copies = 0;
     expect(changed(value) == 2);
     expect(copies == 3);
@@ -106,8 +107,8 @@ inline void run_delivery_test() {
     auto source = std::make_unique<std::string>(expected);
     std::string received;
 
-    changed.connect([&](const std::string&) { source.reset(); });
-    changed.connect([&](std::string value) { received = std::move(value); });
+    auto first = changed.connect([&](const std::string&) { source.reset(); });
+    auto second = changed.connect([&](std::string value) { received = std::move(value); });
 
     expect(changed(*source) == 2);
     expect(!source);
@@ -124,7 +125,7 @@ inline void run_delivery_test() {
     std::promise<void> second_entered;
     auto second_entry = second_entered.get_future();
 
-    changed.connect([&](int value) {
+    auto subscription = changed.connect([&](int value) {
       if (value == 1) {
         first_entered.count_down();
         release_first.wait();
@@ -162,7 +163,7 @@ inline void run_delivery_test() {
         changed.disconnect_all_slots();
       }
     });
-    changed.connect([&](int value) { calls.push_back(value * 10); });
+    auto second = changed.connect([&](int value) { calls.push_back(value * 10); });
     expect(changed(1) == 1);
     expect(calls == std::vector{1, 2, 20});
     expect(!first.connected());
@@ -182,7 +183,7 @@ inline void run_delivery_test() {
     signal<void()> changed;
     auto throwing = changed.connect([] { throw std::runtime_error("handler error"); });
     unsigned int calls = 0;
-    changed.connect([&] { ++calls; });
+    auto counting = changed.connect([&] { ++calls; });
     expect(throws<std::runtime_error>([&] { changed(); }));
     expect(calls == 0);
     throwing.disconnect();

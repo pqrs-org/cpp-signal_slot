@@ -6,19 +6,44 @@
 #include "delivery_test.hpp"
 #include <csignal>
 #include <cstdlib>
+#include <latch>
 #include <optional>
+#include <pqrs/signal_slot.hpp>
 #include <string_view>
+#include <thread>
 
 int main(int argc, char* argv[]) {
-  if (argc == 2 && std::string_view(argv[1]) == "--scoped-connection-self-destruction") {
-    pqrs::signal_slot::signal<void()> changed;
-    std::optional<pqrs::signal_slot::scoped_connection> scoped;
-    scoped.emplace(changed.connect([&] { scoped.reset(); }));
+  if (argc == 2) {
+    namespace signal_slot = pqrs::signal_slot;
 
     if (std::signal(SIGABRT, [](int) { std::_Exit(EXIT_SUCCESS); }) == SIG_ERR) {
       return EXIT_FAILURE;
     }
-    changed();
+
+    if (std::string_view(argv[1]) == "--scoped-connection-self-destruction") {
+      signal_slot::signal<void()> changed;
+      std::optional<signal_slot::scoped_connection> scoped;
+      scoped.emplace(changed.connect([&] { scoped.reset(); }));
+      changed();
+    }
+
+    if (std::string_view(argv[1]) == "--scoped-connections-self-reset") {
+      signal_slot::signal<void()> first;
+      signal_slot::signal<void()> second;
+      std::latch entered{1};
+      std::latch resume{1};
+      signal_slot::scoped_connections subscriptions;
+      subscriptions.add(first.connect([&] {
+        entered.count_down();
+        resume.wait();
+      }));
+      subscriptions.add(second.connect([&] { subscriptions.reset(); }));
+
+      std::jthread emitter([&] { first(); });
+      entered.wait();
+      second();
+      resume.count_down();
+    }
     return EXIT_FAILURE;
   }
 

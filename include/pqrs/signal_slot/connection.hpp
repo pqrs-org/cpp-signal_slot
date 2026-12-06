@@ -21,32 +21,45 @@ struct connection_state {
     explicit invocation(connection_state& state)
         : state_(state),
           lock_(state.invocation_mutex_),
-          previously_invoking_(std::exchange(state.invoking_, true)) {
+          previous_(std::exchange(current_, this)) {
     }
 
     ~invocation() {
-      state_.invoking_ = previously_invoking_;
+      current_ = previous_;
+    }
+
+    [[nodiscard]] static bool includes(const connection_state& state) noexcept {
+      for (auto active = current_; active; active = active->previous_) {
+        if (&active->state_ == &state) {
+          return true;
+        }
+      }
+      return false;
     }
 
   private:
+    inline static thread_local const invocation* current_ = nullptr;
     connection_state& state_;
     std::lock_guard<std::recursive_mutex> lock_;
-    const bool previously_invoking_;
+    const invocation* const previous_;
   };
 
-  void wait_until_idle() noexcept {
-    std::lock_guard lock(invocation_mutex_);
-    // After taking the recursive mutex, only this thread can be invoking.
-    if (invoking_) {
+  void abort_if_invoking_on_this_thread() const noexcept {
+    if (invocation::includes(*this)) {
       std::abort();
     }
+  }
+
+  void disconnect_and_wait() noexcept {
+    abort_if_invoking_on_this_thread();
+    disconnect();
+    std::lock_guard lock(invocation_mutex_);
   }
 
   std::atomic<bool> connected{true};
 
 private:
   std::recursive_mutex invocation_mutex_;
-  bool invoking_{false};
 };
 } // namespace detail
 
@@ -78,13 +91,6 @@ private:
   template <typename>
   friend class signal;
   friend class scoped_connection;
-
-  void disconnect_and_wait() const noexcept {
-    if (auto state = state_.lock()) {
-      state->disconnect();
-      state->wait_until_idle();
-    }
-  }
 
   explicit connection(std::weak_ptr<detail::connection_state> state) noexcept
       : state_(std::move(state)) {

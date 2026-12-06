@@ -26,15 +26,16 @@ inline void run_connection_test() {
     signal<void()> changed;
     unsigned int calls = 0;
     expect(changed.empty());
-    changed.connect([&] { ++calls; });
+    auto primary = changed.connect([&] { ++calls; });
     {
-      scoped_connection scoped = changed.connect([&] { ++calls; });
+      auto scoped = changed.connect([&] { ++calls; });
       expect(scoped.connected());
       expect(changed() == 2);
-      scoped = changed.connect([&] { calls += 10; });
+      scoped.reset(changed.connect([&] { calls += 10; }));
       expect(changed() == 2);
       expect(calls == 13);
     }
+    expect(primary.connected());
     expect(changed() == 1);
     expect(calls == 14);
 
@@ -53,7 +54,7 @@ inline void run_connection_test() {
     connection released;
     unsigned int calls = 0;
     {
-      scoped_connection scoped = changed.connect([&] { ++calls; });
+      auto scoped = changed.connect([&] { ++calls; });
       released = scoped.release();
       expect(!scoped.connected());
     }
@@ -65,37 +66,89 @@ inline void run_connection_test() {
     expect(changed() == 0);
   };
 
-  "scoped connection destruction waits after explicit disconnection"_test = [] {
+  "scoped connection teardown waits after explicit disconnection"_test = [] {
+    const auto verify_wait = [](auto tear_down) {
+      using namespace std::chrono_literals;
+
+      signal<void()> changed;
+      std::latch entered{1};
+      std::latch resume{1};
+      std::latch destruction_started{1};
+      std::promise<void> destroyed;
+      auto destruction = destroyed.get_future();
+      std::optional<scoped_connection> scoped;
+      scoped.emplace(changed.connect([&] {
+        scoped->disconnect();
+        entered.count_down();
+        resume.wait();
+      }));
+
+      std::jthread emitter([&] { changed(); });
+      entered.wait();
+      std::jthread destroyer([&] {
+        destruction_started.count_down();
+        tear_down(scoped);
+        destroyed.set_value();
+      });
+      destruction_started.wait();
+      const auto destroyed_while_running = destruction.wait_for(250ms);
+      resume.count_down();
+      emitter.join();
+      destroyer.join();
+
+      expect(destroyed_while_running == std::future_status::timeout);
+      expect(changed.empty());
+    };
+
+    verify_wait([](auto& scoped) { scoped.reset(); });
+    verify_wait([](auto& scoped) { scoped->reset(); });
+  };
+
+  "group reset disconnects every subscription before waiting"_test = [] {
     using namespace std::chrono_literals;
 
-    signal<void()> changed;
+    signal<void()> first;
+    signal<void()> second;
     std::latch entered{1};
     std::latch resume{1};
-    std::latch destruction_started{1};
-    std::promise<void> destroyed;
-    auto destruction = destroyed.get_future();
-    std::optional<scoped_connection> scoped;
-    scoped.emplace(changed.connect([&] {
-      scoped->disconnect();
-      entered.count_down();
-      resume.wait();
-    }));
+    std::promise<void> second_disconnected;
+    auto disconnection = second_disconnected.get_future();
+    std::promise<void> reset_finished;
+    auto completion = reset_finished.get_future();
 
-    std::jthread emitter([&] { changed(); });
-    entered.wait();
-    std::jthread destroyer([&] {
-      destruction_started.count_down();
-      scoped.reset();
-      destroyed.set_value();
-    });
-    destruction_started.wait();
-    const auto destroyed_while_running = destruction.wait_for(250ms);
-    resume.count_down();
-    emitter.join();
-    destroyer.join();
+    {
+      scoped_connections subscriptions;
+      subscriptions.add(first.connect([&] {
+        entered.count_down();
+        resume.wait();
+      }));
+      auto capture = std::shared_ptr<void>(nullptr, [&](void*) {
+        second_disconnected.set_value();
+      });
+      subscriptions.add(second.connect([capture] {}));
+      capture.reset();
 
-    expect(destroyed_while_running == std::future_status::timeout);
-    expect(changed.empty());
+      std::jthread emitter([&] { first(); });
+      entered.wait();
+      std::jthread resetter([&] {
+        subscriptions.reset();
+        reset_finished.set_value();
+      });
+      const auto disconnected_while_running = disconnection.wait_for(1s);
+      const auto reset_while_running = completion.wait_for(0ms);
+      resume.count_down();
+      emitter.join();
+      resetter.join();
+
+      expect(disconnected_while_running == std::future_status::ready);
+      expect(reset_while_running == std::future_status::timeout);
+      expect(first.empty());
+      expect(second.empty());
+
+      subscriptions.add(second.connect([] {}));
+      expect(second() == 1);
+    }
+    expect(second.empty());
   };
 
   "empty callbacks are rejected during connection"_test = [] {
@@ -116,7 +169,8 @@ inline void run_connection_test() {
     expect(calls == 1);
     connected.disconnect();
 
-    expect(changed.connect(+[] {}).connected());
+    auto function = changed.connect(+[] {});
+    expect(function.connected());
     expect(changed() == 1);
 
     struct observer final {
@@ -129,7 +183,8 @@ inline void run_connection_test() {
     expect(!null_member.connected());
     expect(observed.empty());
     null_member.disconnect();
-    expect(observed.connect(&observer::on_change).connected());
+    auto member = observed.connect(&observer::on_change);
+    expect(member.connected());
     expect(observed(observer{}) == 1);
   };
 
@@ -161,9 +216,10 @@ inline void run_connection_test() {
 
   "destruction of captures can reenter subscription management"_test = [] {
     signal<void()> changed;
+    scoped_connection replacement;
     auto capture = std::shared_ptr<void>(nullptr, [&](void*) {
       expect(changed.empty());
-      changed.connect([] {});
+      replacement = changed.connect([] {});
     });
     auto subscription = changed.connect([capture] {});
     capture.reset();
@@ -176,9 +232,10 @@ inline void run_connection_test() {
       publisher->disconnect_all_slots();
       expect(!publisher->connect([] {}).connected());
     });
-    owner->connect([late_capture] {});
+    auto late_subscription = owner->connect([late_capture] {});
     late_capture.reset();
     owner.reset();
+    expect(!late_subscription.connected());
   };
 
   "disconnection does not wait for running handler"_test = [] {
@@ -188,7 +245,7 @@ inline void run_connection_test() {
     auto first = changed.connect([&] {
       entered.count_down();
       release.wait();
-    });
+    }).release();
     auto later = changed.connect([] { std::abort(); });
 
     std::size_t invoked = 0;

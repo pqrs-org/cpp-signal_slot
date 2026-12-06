@@ -33,38 +33,36 @@ private:
 
 class buffered_logger final {
 public:
-  explicit buffered_logger(settings& source)
-      : value_subscription_(source.value_changed.connect([&buffer = values_](int value) {
-          buffer << "Buffered value: " << value << '\n';
-        })),
-        limit_subscription_(source.limit_changed.connect([&buffer = limits_](int limit) {
-          buffer << "Buffered limit: " << limit << '\n';
-        })) {
+  explicit buffered_logger(settings& source) {
+    subscriptions_.add(source.value_changed.connect([&buffer = values_](int value) {
+      buffer << "Buffered value: " << value << '\n';
+    }));
+    subscriptions_.add(source.limit_changed.connect([&buffer = limits_](int limit) {
+      buffer << "Buffered limit: " << limit << '\n';
+    }));
   }
 
   ~buffered_logger() {
-    value_subscription_.reset();
-    limit_subscription_.reset();
+    subscriptions_.reset();
     std::cout << values_.view() << limits_.view();
   }
 
 private:
   std::ostringstream values_;
   std::ostringstream limits_;
-  pqrs::signal_slot::scoped_connection value_subscription_;
-  pqrs::signal_slot::scoped_connection limit_subscription_;
+  pqrs::signal_slot::scoped_connections subscriptions_;
 };
 } // namespace
 
 int main() {
   settings config;
 
-  pqrs::signal_slot::scoped_connection log = config.value_changed.connect([](int value) {
+  auto log = config.value_changed.connect([](int value) {
     std::cout << "Value changed to " << value << '\n';
   });
 
   {
-    pqrs::signal_slot::scoped_connection temporary = config.value_changed.connect([](int value) {
+    auto temporary = config.value_changed.connect([](int value) {
       std::cout << "Temporary subscriber received " << value << '\n';
     });
 

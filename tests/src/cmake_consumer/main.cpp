@@ -6,6 +6,6 @@
 
 int main() {
   pqrs::signal_slot::signal<void()> changed;
-  changed.connect([] {});
+  auto subscription = changed.connect([] {});
   return changed() == 1 ? 0 : 1;
 }

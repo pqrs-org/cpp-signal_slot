@@ -11,7 +11,7 @@
 #include <memory>
 #include <mutex>
 #include <pqrs/gsl.hpp>
-#include <pqrs/signal_slot/connection.hpp>
+#include <pqrs/signal_slot/scoped_connection.hpp>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -102,12 +102,13 @@ public:
     disconnect_slots(true);
   }
 
-  // A null function or member pointer, or an empty std::function, yields
-  // a disconnected connection.
+  // Keep the returned handle for as long as the subscription should remain
+  // active. Null function and member pointers and empty std::function objects
+  // yield a disconnected handle.
   template <typename Handler>
     requires std::constructible_from<std::decay_t<Handler>, Handler> &&
              std::invocable<std::decay_t<Handler>&, Args...>
-  connection connect(Handler&& handler) {
+  [[nodiscard]] scoped_connection connect(Handler&& handler) {
     if (detail::is_empty_handler(handler)) {
       return {};
     }
@@ -120,7 +121,7 @@ public:
       return {};
     }
     owner->slots.push_back(subscription);
-    return connection(subscription);
+    return scoped_connection(connection(subscription));
   }
 
   [[nodiscard]] bool empty() const {
@@ -130,6 +131,7 @@ public:
     });
   }
 
+  // Disconnects every subscription. Selected callbacks may still finish.
   void disconnect_all_slots() noexcept {
     disconnect_slots(false);
   }

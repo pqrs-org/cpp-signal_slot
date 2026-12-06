@@ -24,13 +24,15 @@ public:
 
   scoped_connection& operator=(scoped_connection&& other) noexcept {
     if (this != &other) {
-      reset(std::move(other.subscription_));
+      reset(std::move(other));
     }
     return *this;
   }
 
   ~scoped_connection() {
-    subscription_.disconnect_and_wait();
+    if (auto state = subscription_.state_.lock()) {
+      state->disconnect_and_wait();
+    }
   }
 
   [[nodiscard]] bool connected() const noexcept {
@@ -42,17 +44,25 @@ public:
     subscription_.disconnect();
   }
 
-  void reset(connection subscription = {}) noexcept {
-    auto previous = std::exchange(subscription_, std::move(subscription));
-    previous.disconnect_and_wait();
+  void reset(scoped_connection replacement = {}) noexcept {
+    scoped_connection previous(std::exchange(subscription_, std::move(replacement.subscription_)));
   }
 
-  // Transfers control of the subscription to the returned connection.
+  // Transfers control to an explicit connection. Its destructor leaves the
+  // subscription active, and disconnect() can return while a callback runs.
   [[nodiscard]] connection release() noexcept {
     return std::move(subscription_);
   }
 
 private:
+  friend class scoped_connections;
+
+  void abort_if_invoking_on_this_thread() const noexcept {
+    if (auto state = subscription_.state_.lock()) {
+      state->abort_if_invoking_on_this_thread();
+    }
+  }
+
   connection subscription_;
 };
 } // namespace pqrs::signal_slot

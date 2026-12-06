@@ -14,8 +14,14 @@ add_test(
   NAME signal_slot_scoped_connection_self_destruction_test
   COMMAND signal_slot_test --scoped-connection-self-destruction
 )
+add_test(
+  NAME signal_slot_scoped_connections_self_reset_test
+  COMMAND signal_slot_test --scoped-connections-self-reset
+)
 set_tests_properties(
-  signal_slot_test signal_slot_scoped_connection_self_destruction_test
+  signal_slot_test
+  signal_slot_scoped_connection_self_destruction_test
+  signal_slot_scoped_connections_self_reset_test
   PROPERTIES TIMEOUT 10
 )
 
