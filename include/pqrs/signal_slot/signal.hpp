@@ -31,6 +31,13 @@ template <typename Signature>
 [[nodiscard]] bool is_empty_handler(const std::function<Signature>& handler) noexcept {
   return !handler;
 }
+
+#if defined(__cpp_lib_move_only_function)
+template <typename Signature>
+[[nodiscard]] bool is_empty_handler(const std::move_only_function<Signature>& handler) noexcept {
+  return !handler;
+}
+#endif
 } // namespace detail
 
 // Delivers synchronously on the calling thread in registration order.
@@ -129,8 +136,8 @@ public:
   }
 
   // Keep the returned handle for as long as the subscription should remain
-  // active. Null function and member pointers and empty std::function objects
-  // yield a disconnected handle.
+  // active. Null function and member pointers and empty std::function or
+  // std::move_only_function objects yield a disconnected handle.
   template <typename Handler>
     requires std::constructible_from<std::decay_t<Handler>, Handler> &&
              std::invocable<std::decay_t<Handler>&, Args...>

@@ -239,6 +239,49 @@ inline void run_connection_test() {
     expect(second.empty());
   };
 
+  "concurrent group reset waits for earlier capture destruction"_test = [] {
+    using namespace std::chrono_literals;
+
+    signal<void()> changed;
+    scoped_connections subscriptions;
+    std::latch first_cleanup_entered{1};
+    std::latch resume_first_cleanup{1};
+    std::promise<void> second_cleanup;
+    auto second_cleanup_finished = second_cleanup.get_future();
+    std::promise<void> second_reset;
+    auto second_reset_finished = second_reset.get_future();
+
+    auto first_capture = std::shared_ptr<void>(nullptr, [&](void*) {
+      first_cleanup_entered.count_down();
+      resume_first_cleanup.wait();
+    });
+    subscriptions.add(changed.connect([first_capture] {}));
+    first_capture.reset();
+
+    std::jthread first([&] { subscriptions.reset(); });
+    first_cleanup_entered.wait();
+
+    auto second_capture = std::shared_ptr<void>(nullptr, [&](void*) {
+      second_cleanup.set_value();
+    });
+    subscriptions.add(changed.connect([second_capture] {}));
+    second_capture.reset();
+
+    std::jthread second([&] {
+      subscriptions.reset();
+      second_reset.set_value();
+    });
+    const auto cleanup_before_release = second_cleanup_finished.wait_for(1s);
+    const auto reset_before_release = second_reset_finished.wait_for(250ms);
+    resume_first_cleanup.count_down();
+    first.join();
+    second.join();
+
+    expect(cleanup_before_release == std::future_status::ready);
+    expect(reset_before_release == std::future_status::timeout);
+    expect(changed.empty());
+  };
+
   "group reset disables later subscriptions before destroying captures"_test = [] {
     signal<void()> first;
     signal<void()> second;
@@ -309,6 +352,25 @@ inline void run_connection_test() {
     expect(member.connected());
     expect(observed(observer{}) == 1);
   };
+
+#if defined(__cpp_lib_move_only_function)
+  "move_only_function callbacks are checked for a target"_test = [] {
+    signal<void()> changed;
+    auto empty = changed.connect(std::move_only_function<void()>{});
+    auto empty_qualified = changed.connect(std::move_only_function<void() const& noexcept>{});
+    expect(!empty.connected());
+    expect(!empty_qualified.connected());
+    expect(changed.empty());
+    empty.disconnect();
+    empty_qualified.disconnect();
+
+    int calls = 0;
+    auto subscription = changed.connect(std::move_only_function<void()>([&] { ++calls; }));
+    expect(subscription.connected());
+    expect(changed() == 1);
+    expect(calls == 1);
+  };
+#endif
 
   "a handler can destroy the publisher while being connected"_test = [] {
     struct handler final {
