@@ -4,6 +4,7 @@
 // Distributed under the Boost Software License, Version 1.0.
 // (See https://www.boost.org/LICENSE_1_0.txt)
 
+#include <mutex>
 #include <pqrs/signal_slot/connection.hpp>
 #include <utility>
 
@@ -21,7 +22,9 @@ public:
       : subscription_(std::move(subscription)) {
   }
 
-  scoped_connection(scoped_connection&&) noexcept = default;
+  scoped_connection(scoped_connection&& other) noexcept
+      : subscription_(other.release()) {
+  }
 
   scoped_connection& operator=(scoped_connection&& other) noexcept {
     if (this != &other) {
@@ -31,46 +34,59 @@ public:
   }
 
   ~scoped_connection() {
-    subscription_.disconnect_and_wait();
+    snapshot().disconnect_and_wait();
   }
 
   [[nodiscard]] bool connected() const noexcept {
-    return subscription_.connected();
+    return snapshot().connected();
   }
 
-  // Can be called from a callback. Destruction or reset still waits later.
+  // Can be called from a callback while another thread resets the connection.
   void disconnect() const noexcept {
-    subscription_.disconnect();
+    snapshot().disconnect();
   }
 
+  // Install the replacement after the previous handler has been destroyed.
   void reset(scoped_connection replacement = {}) noexcept {
-    scoped_connection previous(std::exchange(subscription_, std::move(replacement.subscription_)));
+    auto next = replacement.release();
+    for (;;) {
+      auto previous = snapshot();
+      // Keep the retiring subscription visible to callbacks until teardown ends.
+      previous.disconnect_and_wait();
+      std::lock_guard lock(mutex_);
+      if (subscription_.lifetime_ == previous.lifetime_) {
+        subscription_ = std::move(next);
+        return;
+      }
+    }
   }
 
   // Transfers control to an explicit connection. Its destructor leaves the
   // subscription active, and disconnect() can return while a callback runs.
   [[nodiscard]] connection release() noexcept {
+    std::lock_guard lock(mutex_);
     return std::move(subscription_);
   }
 
 private:
   friend class scoped_connections;
 
+  [[nodiscard]] connection snapshot() const noexcept {
+    std::lock_guard lock(mutex_);
+    return subscription_;
+  }
+
   void abort_if_active_on_this_thread() const noexcept {
-    if (subscription_.lifetime_) {
-      subscription_.lifetime_->abort_if_destroying_on_this_thread();
-    }
-    if (auto state = subscription_.state_.lock()) {
-      state->abort_if_invoking_on_this_thread();
-    }
+    snapshot().abort_if_active_on_this_thread();
   }
 
   void disable() const noexcept {
-    if (auto state = subscription_.state_.lock()) {
+    if (auto state = snapshot().state_.lock()) {
       state->disable();
     }
   }
 
+  mutable std::mutex mutex_;
   connection subscription_;
 };
 } // namespace pqrs::signal_slot

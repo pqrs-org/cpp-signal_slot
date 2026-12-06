@@ -22,11 +22,21 @@ add_test(
   NAME signal_slot_scoped_connections_self_reset_test
   COMMAND signal_slot_test --scoped-connections-self-reset
 )
+add_test(
+  NAME signal_slot_scoped_connection_nested_reset_test
+  COMMAND signal_slot_test --scoped-connection-nested-reset
+)
+add_test(
+  NAME signal_slot_scoped_connections_nested_reset_test
+  COMMAND signal_slot_test --scoped-connections-nested-reset
+)
 set_tests_properties(
   signal_slot_test
   signal_slot_scoped_connection_self_destruction_test
   signal_slot_scoped_connection_capture_self_reset_test
   signal_slot_scoped_connections_self_reset_test
+  signal_slot_scoped_connection_nested_reset_test
+  signal_slot_scoped_connections_nested_reset_test
   PROPERTIES TIMEOUT 10
 )
 

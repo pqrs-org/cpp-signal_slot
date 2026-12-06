@@ -125,12 +125,15 @@ inline void run_delivery_test() {
     std::promise<void> second_entered;
     auto second_entry = second_entered.get_future();
 
-    auto subscription = changed.connect([&](int value) {
+    auto first_slot = changed.connect([&](int value) {
+      if (value == 2) {
+        second_entered.set_value();
+      }
+    });
+    auto second_slot = changed.connect([&](int value) {
       if (value == 1) {
         first_entered.count_down();
         release_first.wait();
-      } else {
-        second_entered.set_value();
       }
     });
 
@@ -149,8 +152,8 @@ inline void run_delivery_test() {
     second.join();
 
     expect(second_entry_before_release == std::future_status::timeout);
-    expect(first_invoked == 1);
-    expect(second_invoked == 1);
+    expect(first_invoked == 2);
+    expect(second_invoked == 2);
   };
 
   "recursive delivery and disconnection"_test = [] {

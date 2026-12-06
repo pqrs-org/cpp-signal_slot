@@ -37,6 +37,24 @@ int main(int argc, char* argv[]) {
       changed.disconnect_all_slots();
     }
 
+    if (std::string_view(argv[1]) == "--scoped-connection-nested-reset") {
+      signal_slot::signal<void()> changed;
+      signal_slot::scoped_connection subscription;
+      auto capture = std::shared_ptr<void>(nullptr, [&](void*) { subscription.reset(); });
+      subscription = changed.connect([capture] {});
+      capture.reset();
+      subscription.reset();
+    }
+
+    if (std::string_view(argv[1]) == "--scoped-connections-nested-reset") {
+      signal_slot::signal<void()> changed;
+      signal_slot::scoped_connections subscriptions;
+      auto capture = std::shared_ptr<void>(nullptr, [&](void*) { subscriptions.reset(); });
+      subscriptions.add(changed.connect([capture] {}));
+      capture.reset();
+      subscriptions.reset();
+    }
+
     if (std::string_view(argv[1]) == "--scoped-connections-self-reset") {
       signal_slot::signal<void()> first;
       signal_slot::signal<void()> second;

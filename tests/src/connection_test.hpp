@@ -4,6 +4,7 @@
 // Distributed under the Boost Software License, Version 1.0.
 // (See https://www.boost.org/LICENSE_1_0.txt)
 
+#include <barrier>
 #include <boost/ut.hpp>
 #include <chrono>
 #include <cstddef>
@@ -102,6 +103,26 @@ inline void run_connection_test() {
 
     verify_wait([](auto& scoped) { scoped.reset(); });
     verify_wait([](auto& scoped) { scoped->reset(); });
+  };
+
+  "self-disconnection can run concurrently with reset"_test = [] {
+    signal<void()> changed;
+    std::barrier start{2};
+    scoped_connection subscription;
+    for (int i = 0; i < 20; ++i) {
+      subscription = changed.connect([&] {
+        start.arrive_and_wait();
+        subscription.disconnect();
+      });
+
+      std::jthread emitter([&] { changed(); });
+      start.arrive_and_wait();
+      subscription.reset();
+      emitter.join();
+
+      expect(!subscription.connected());
+      expect(changed.empty());
+    }
   };
 
   "reset destroys captures while a later callback is running"_test = [] {
@@ -235,6 +256,21 @@ inline void run_connection_test() {
     expect(reentrant_invocations == 0);
     expect(first.empty());
     expect(second.empty());
+  };
+
+  "group reset allows a capture destructor to add a new subscription"_test = [] {
+    signal<void()> changed;
+    scoped_connections subscriptions;
+    auto capture = std::shared_ptr<void>(nullptr, [&](void*) {
+      subscriptions.add(changed.connect([] {}));
+    });
+    subscriptions.add(changed.connect([capture] {}));
+    capture.reset();
+
+    subscriptions.reset();
+    expect(changed() == 1);
+    subscriptions.reset();
+    expect(changed.empty());
   };
 
   "empty callbacks are rejected during connection"_test = [] {

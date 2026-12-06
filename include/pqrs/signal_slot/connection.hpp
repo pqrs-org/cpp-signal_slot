@@ -58,7 +58,7 @@ struct connection_state {
   class invocation final {
   public:
     explicit invocation(connection_state& state)
-        : state_(state),
+        : lifetime_(*state.lifetime),
           lock_(state.invocation_mutex_),
           previous_(std::exchange(current_, this)) {
     }
@@ -67,9 +67,9 @@ struct connection_state {
       current_ = previous_;
     }
 
-    [[nodiscard]] static bool includes(const connection_state& state) noexcept {
+    [[nodiscard]] static bool includes(const handler_lifetime& lifetime) noexcept {
       for (auto active = current_; active; active = active->previous_) {
-        if (&active->state_ == &state) {
+        if (&active->lifetime_ == &lifetime) {
           return true;
         }
       }
@@ -78,16 +78,10 @@ struct connection_state {
 
   private:
     inline static thread_local const invocation* current_ = nullptr;
-    connection_state& state_;
+    const handler_lifetime& lifetime_;
     std::lock_guard<std::recursive_mutex> lock_;
     const invocation* const previous_;
   };
-
-  void abort_if_invoking_on_this_thread() const noexcept {
-    if (invocation::includes(*this)) {
-      std::abort();
-    }
-  }
 
   [[nodiscard]] bool connected() const noexcept {
     return status_.load() == status::connected;
@@ -150,9 +144,20 @@ private:
         lifetime_(state->lifetime.get()) {
   }
 
+  connection(const connection&) noexcept = default;
+
+  void abort_if_active_on_this_thread() const noexcept {
+    if (lifetime_) {
+      lifetime_->abort_if_destroying_on_this_thread();
+      if (detail::connection_state::invocation::includes(*lifetime_)) {
+        std::abort();
+      }
+    }
+  }
+
   void disconnect_and_wait() const noexcept {
+    abort_if_active_on_this_thread();
     if (auto state = state_.lock()) {
-      state->abort_if_invoking_on_this_thread();
       state->disconnect();
       state->destroy_handler();
     }
