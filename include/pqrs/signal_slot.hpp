@@ -131,7 +131,7 @@ class signal<void(Args...)> final {
       }
     }
 
-    virtual void invoke(Args&... args) = 0;
+    virtual void invoke(const Args&... args) = 0;
 
   private:
     std::weak_ptr<state> owner_;
@@ -145,7 +145,7 @@ class signal<void(Args...)> final {
           handler_(std::forward<Function>(function)) {
     }
 
-    void invoke(Args&... args) override {
+    void invoke(const Args&... args) override {
       std::invoke(handler_, static_cast<Args>(args)...);
     }
 
@@ -195,6 +195,8 @@ public:
   // Return the number of handlers invoked. Callbacks connected during
   // delivery take part in subsequent emissions. A disconnected callback is
   // skipped if delivery has not selected it. Callback exceptions propagate.
+  // The emission owns value arguments, and each invoked slot receives its
+  // own copy. Keep explicitly referenced arguments alive until it returns.
   std::size_t operator()(Args... args) const {
     std::vector<std::shared_ptr<slot_base>> snapshot;
     {

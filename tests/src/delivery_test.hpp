@@ -57,6 +57,58 @@ inline void run_delivery_test() {
     expect(messages == std::vector<std::string>{"first", "first", "second", "second"});
   };
 
+  "value arguments are copied for the emission and each invoked slot"_test = [] {
+    struct argument final {
+      explicit argument(unsigned int& copies)
+          : copies(copies) {
+      }
+
+      argument(const argument& other)
+          : copies(other.copies) {
+        ++copies;
+      }
+
+      argument(argument&&) = default;
+
+      unsigned int& copies;
+    };
+
+    unsigned int copies = 0;
+    const argument value(copies);
+    signal<void(argument)> changed;
+
+    expect(changed(value) == 0);
+    expect(copies == 1);
+
+    changed.connect([](argument) {});
+    copies = 0;
+    expect(changed(value) == 1);
+    expect(copies == 2);
+
+    changed.connect([](argument) {});
+    copies = 0;
+    expect(changed(value) == 2);
+    expect(copies == 3);
+
+    copies = 0;
+    expect(changed(argument(copies)) == 2);
+    expect(copies == 2);
+  };
+
+  "delivery keeps value arguments alive after the source is destroyed"_test = [] {
+    signal<void(std::string)> changed;
+    const std::string expected(128, 'x');
+    auto source = std::make_unique<std::string>(expected);
+    std::string received;
+
+    changed.connect([&](const std::string&) { source.reset(); });
+    changed.connect([&](std::string value) { received = std::move(value); });
+
+    expect(changed(*source) == 2);
+    expect(!source);
+    expect(received == expected);
+  };
+
   "recursive delivery and disconnection"_test = [] {
     signal<void(int)> changed;
     std::vector<int> calls;
