@@ -26,7 +26,10 @@ public:
       : subscription_(other.release()) {
   }
 
-  // The incoming subscription can already receive callbacks during teardown.
+  // The incoming subscription can already receive callbacks while this handle
+  // still refers to the outgoing subscription during teardown. An incoming
+  // callback can use this handle to disconnect itself only after assignment
+  // completes.
   scoped_connection& operator=(scoped_connection&& other) noexcept {
     if (this != &other) {
       replace(other.release());

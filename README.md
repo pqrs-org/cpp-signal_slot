@@ -7,7 +7,7 @@ A header-only C++23 signal and slot library.
 
 ## Install
 
-Copy the `include/pqrs` directory into your include directory.
+Copy `include/pqrs` and `vendor/vendor/include` directories into your include directory.
 
 ## Requirements
 
