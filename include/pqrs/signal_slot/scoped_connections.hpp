@@ -56,7 +56,8 @@ public:
       last_pending_ = &batch;
     }
 
-    // Removing a slot can destroy its captures and emit another signal.
+    // Disable the whole batch before removing any slot. Removal can destroy
+    // captures that emit another signal.
     for (const auto& subscription : batch.subscriptions) {
       subscription.disable();
     }

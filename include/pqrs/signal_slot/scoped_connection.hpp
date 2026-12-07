@@ -86,8 +86,8 @@ private:
   }
 
   void disable() const noexcept {
-    if (auto state = snapshot().state_.lock()) {
-      state->disable();
+    if (auto subscription = snapshot(); subscription.lifetime_) {
+      subscription.lifetime_->disable();
     }
   }
 

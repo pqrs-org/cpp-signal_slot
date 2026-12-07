@@ -8,6 +8,7 @@
 #include <concepts>
 #include <cstddef>
 #include <functional>
+#include <list>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -43,6 +44,8 @@ template <typename Signature>
 // Delivers synchronously on the calling thread in registration order.
 // Each signal serializes emissions. Callbacks may emit recursively on the same
 // thread, and subscription operations can run concurrently with delivery.
+// A recursive emission can retain disconnected handlers until the outermost
+// emission has released the delivery lock.
 // Avoid circular waits between threads during delivery. For example, if two
 // callbacks on different threads synchronously emit each other's active
 // signals, both threads deadlock.
@@ -61,7 +64,7 @@ class signal<void(Args...)> final {
     }
 
     void disconnect() noexcept override {
-      if (mark_disconnected()) {
+      if (this->lifetime->mark_disconnected()) {
         if (auto owner = owner_.lock()) {
           // The caller retains this slot until after unlocking.
           std::lock_guard lock(owner->mutex);
@@ -119,11 +122,49 @@ class signal<void(Args...)> final {
 
   using slot_list = std::vector<not_null_shared_ptr_t<slot_base>>;
 
+  struct emission_snapshots final {
+    slot_list outer;
+    std::list<slot_list> nested;
+  };
+
   struct state final {
     std::mutex mutex;
     std::recursive_mutex emission_mutex;
     slot_list slots;
     bool closed{false};
+    emission_snapshots* active_emission{nullptr}; // Protected by emission_mutex.
+  };
+
+  class emission final {
+  public:
+    explicit emission(state& owner)
+        : owner_(owner),
+          lock_(owner_.emission_mutex) {
+      if (!owner_.active_emission) {
+        owner_.active_emission = &snapshots_;
+      }
+    }
+
+    ~emission() {
+      if (owner_.active_emission == &snapshots_) {
+        owner_.active_emission = nullptr;
+      }
+    }
+
+    [[nodiscard]] const slot_list& take_snapshot() {
+      auto& snapshot = owner_.active_emission == &snapshots_
+                           ? snapshots_.outer
+                           : owner_.active_emission->nested.emplace_back();
+      std::lock_guard lock(owner_.mutex);
+      snapshot = owner_.slots;
+      return snapshot;
+    }
+
+  private:
+    state& owner_;
+    // Retain nested snapshots until the outermost emission releases its lock.
+    emission_snapshots snapshots_;
+    std::lock_guard<std::recursive_mutex> lock_;
   };
 
 public:
@@ -131,6 +172,7 @@ public:
   signal(const signal&) = delete;
   signal& operator=(const signal&) = delete;
 
+  // Stops future callback selection. A selected callback may outlive the signal.
   ~signal() {
     disconnect_slots(true);
   }
@@ -160,7 +202,7 @@ public:
   [[nodiscard]] bool empty() const {
     std::lock_guard lock(state_->mutex);
     return std::ranges::none_of(state_->slots, [](const auto& slot) {
-      return slot->connected();
+      return slot->lifetime->connected();
     });
   }
 
@@ -178,18 +220,12 @@ public:
   std::size_t operator()(Args... args) const {
     // Keep the emission mutex alive if a callback destroys the publisher.
     auto owner = state_;
-    // Release the emission lock before destroying any remaining handler captures.
-    slot_list snapshot;
-    std::lock_guard emission_lock(owner->emission_mutex);
-    {
-      std::lock_guard lock(owner->mutex);
-      snapshot = owner->slots;
-    }
+    emission delivery(*owner);
 
     std::size_t invoked = 0;
-    for (const auto& slot : snapshot) {
+    for (const auto& slot : delivery.take_snapshot()) {
       detail::connection_state::invocation invocation(*slot);
-      if (slot->connected()) {
+      if (slot->lifetime->connected()) {
         slot->invoke(args...);
         ++invoked;
       }
@@ -205,7 +241,7 @@ private:
       std::lock_guard lock(state_->mutex);
       state_->closed |= close;
       for (const auto& slot : state_->slots) {
-        slot->mark_disconnected();
+        slot->lifetime->mark_disconnected();
       }
       disconnected.swap(state_->slots);
     }

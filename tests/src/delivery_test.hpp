@@ -173,6 +173,48 @@ inline void run_delivery_test() {
     expect(changed.empty());
   };
 
+  "recursive delivery releases captures after the outer emission unlocks"_test = [] {
+    using namespace std::chrono_literals;
+
+    signal<void(int)> changed;
+    std::jthread emitter;
+    std::latch emitter_started{1};
+    std::promise<void> emission_finished;
+    auto completion = emission_finished.get_future();
+    auto completion_during_cleanup = std::future_status::timeout;
+
+    auto outer = changed.connect([&](int value) {
+      if (value != 0) {
+        return;
+      }
+
+      auto capture = std::shared_ptr<void>(nullptr, [&](void*) {
+        emitter = std::jthread([&] {
+          emitter_started.count_down();
+          changed(2);
+          emission_finished.set_value();
+        });
+        emitter_started.wait();
+        completion_during_cleanup = completion.wait_for(1s);
+      });
+      std::weak_ptr<void> captured = capture;
+      auto nested = changed.connect([capture, &changed](int) {
+                             changed.unsafe_disconnect_all_slots();
+                           })
+                        .release();
+      capture.reset();
+
+      expect(changed(1) == 2);
+      expect(!nested.connected());
+      expect(!captured.expired());
+    });
+
+    expect(changed(0) == 1);
+    emitter.join();
+    expect(completion_during_cleanup == std::future_status::ready);
+    expect(changed.empty());
+  };
+
   "publisher can be destroyed by a callback"_test = [] {
     auto changed = std::make_unique<signal<void()>>();
     auto first = changed->connect([&] { changed.reset(); });

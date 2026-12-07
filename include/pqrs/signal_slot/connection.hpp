@@ -13,9 +13,22 @@
 
 namespace pqrs::signal_slot {
 namespace detail {
-// The handle can observe destruction even after the last slot owner is gone.
+// The handle can observe disconnection and destruction without owning the slot.
 class handler_lifetime final {
 public:
+  [[nodiscard]] bool connected() const noexcept {
+    return status_.load() == status::connected;
+  }
+
+  void disable() noexcept {
+    auto expected = status::connected;
+    status_.compare_exchange_strong(expected, status::disabled);
+  }
+
+  bool mark_disconnected() noexcept {
+    return status_.exchange(status::disconnected) != status::disconnected;
+  }
+
   void begin_destruction() noexcept {
     destruction_.store(&thread_token_);
   }
@@ -43,8 +56,15 @@ public:
   }
 
 private:
+  enum class status {
+    connected,
+    disabled,
+    disconnected,
+  };
+
   inline static thread_local char thread_token_{0};
   inline static char finished_token_{0};
+  std::atomic<status> status_{status::connected};
   std::atomic<const char*> destruction_{nullptr};
 };
 
@@ -83,30 +103,8 @@ struct connection_state {
     const invocation* const previous_;
   };
 
-  [[nodiscard]] bool connected() const noexcept {
-    return status_.load() == status::connected;
-  }
-
-  void disable() noexcept {
-    auto expected = status::connected;
-    status_.compare_exchange_strong(expected, status::disabled);
-  }
-
-  bool mark_disconnected() noexcept {
-    return status_.exchange(status::disconnected) != status::disconnected;
-  }
-
 protected:
   std::recursive_mutex invocation_mutex_;
-
-private:
-  enum class status {
-    connected,
-    disabled,
-    disconnected,
-  };
-
-  std::atomic<status> status_{status::connected};
 };
 } // namespace detail
 
@@ -120,10 +118,7 @@ public:
   connection& operator=(connection&&) noexcept = default;
 
   [[nodiscard]] bool connected() const noexcept {
-    if (auto state = state_.lock()) {
-      return state->connected();
-    }
-    return false;
+    return lifetime_ && lifetime_->connected();
   }
 
   // Prefer a scoped_connection for automatic disconnection and waiting.
