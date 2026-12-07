@@ -39,6 +39,19 @@ template <typename Signature>
   return !handler;
 }
 #endif
+
+template <typename Member, typename Class, typename Receiver>
+decltype(auto) member_receiver(Member Class::*, Receiver&& receiver) {
+  using receiver_type = std::decay_t<Receiver>;
+  if constexpr (std::is_same_v<Class, receiver_type> ||
+                std::is_base_of_v<Class, receiver_type>) {
+    return std::forward<Receiver>(receiver);
+  } else if constexpr (!std::is_same_v<receiver_type, std::unwrap_reference_t<receiver_type>>) {
+    return receiver.get();
+  } else {
+    return *std::forward<Receiver>(receiver);
+  }
+}
 } // namespace detail
 
 // Delivers synchronously on the calling thread in registration order.
@@ -96,8 +109,8 @@ class signal<void(Args...)> final {
     }
 
     void invoke(const Args&... args) override {
-      if constexpr (std::is_member_pointer_v<Handler>) {
-        std::invoke(*handler_->function, static_cast<Args>(args)...);
+      if constexpr (std::is_member_function_pointer_v<Handler>) {
+        invoke_member<Args...>(args...);
       } else {
         (*handler_->function)(static_cast<Args>(args)...);
       }
@@ -112,6 +125,14 @@ class signal<void(Args...)> final {
     }
 
   private:
+    template <typename Receiver, typename... Parameters>
+    void invoke_member(const std::type_identity_t<Receiver>& receiver,
+                       const std::type_identity_t<Parameters>&... args) {
+      const auto member = *handler_->function;
+      // Construct the value arguments directly in the member function's parameters.
+      (detail::member_receiver(member, static_cast<Receiver>(receiver)).*member)(static_cast<Parameters>(args)...);
+    }
+
     struct stored_handler final {
       template <typename Function>
       stored_handler(detail::handler_lifetime& lifetime, Function&& function)
@@ -196,12 +217,13 @@ public:
     disconnect_slots(true);
   }
 
-  // Keep the returned handle for as long as the subscription should remain
-  // active. Null function and member pointers and empty std::function or
-  // std::move_only_function objects yield a disconnected handle.
+  // Handlers must return void. Keep the returned handle for as long as the
+  // subscription should remain active. Null function and member function
+  // pointers and empty std::function or std::move_only_function objects
+  // yield a disconnected handle.
   template <typename Handler>
     requires std::constructible_from<std::decay_t<Handler>, Handler> &&
-             std::invocable<std::decay_t<Handler>&, Args...>
+             std::same_as<std::invoke_result_t<std::decay_t<Handler>&, Args...>, void>
   [[nodiscard]] scoped_connection connect(Handler&& handler) {
     if (detail::is_empty_handler(handler)) {
       return {};

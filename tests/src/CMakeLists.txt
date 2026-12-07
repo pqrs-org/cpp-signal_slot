@@ -5,6 +5,7 @@ enable_testing()
 
 add_executable(signal_slot_test test.cpp)
 target_compile_features(signal_slot_test PRIVATE cxx_std_23)
+target_compile_options(signal_slot_test PRIVATE -Wall -Werror -O2)
 target_include_directories(signal_slot_test PRIVATE ../../include)
 target_include_directories(signal_slot_test SYSTEM PRIVATE ../../vendor/vendor/include)
 add_test(NAME signal_slot_test COMMAND signal_slot_test)

@@ -19,6 +19,24 @@
 #include <utility>
 
 namespace pqrs::signal_slot::test {
+template <typename Signal, typename Handler>
+concept connectable = requires(Signal& source, Handler&& handler) {
+  source.connect(std::forward<Handler>(handler));
+};
+
+struct connect_receiver {
+  void on_change();
+  [[nodiscard]] int value() const;
+  int data;
+};
+
+static_assert(connectable<signal<void(connect_receiver&)>, decltype(&connect_receiver::on_change)>);
+static_assert(!connectable<signal<void(connect_receiver&)>, decltype(&connect_receiver::value)>);
+static_assert(!connectable<signal<void(connect_receiver&)>, decltype(&connect_receiver::data)>);
+static_assert(connectable<signal<void()>, decltype([] {})>);
+static_assert(!connectable<signal<void()>, decltype([] { return 1; })>);
+static_assert(!connectable<signal<void()>, decltype([](int) {})>);
+
 inline void run_connection_test() {
   using namespace boost::ut;
   using namespace boost::ut::literals;

@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdlib>
+#include <functional>
 #include <future>
 #include <latch>
 #include <memory>
@@ -102,6 +103,33 @@ inline void run_delivery_test() {
     copies = 0;
     expect(changed(argument(copies)) == 2);
     expect(copies == 2);
+
+    struct receiver {
+      void receive(argument) {
+        ++calls;
+      }
+
+      unsigned int calls{0};
+    };
+    struct derived_receiver final : receiver {};
+
+    const auto verify_member = [&]<typename Receiver>(Receiver&& target) {
+      signal<void(Receiver, argument)> member_changed;
+      auto subscription = member_changed.connect(&receiver::receive);
+      copies = 0;
+      expect(member_changed(std::forward<Receiver>(target), value) == 1);
+      expect(copies == 2);
+    };
+
+    derived_receiver object;
+    verify_member(object);
+    verify_member(std::ref(object));
+    verify_member(&object);
+    expect(object.calls == 3);
+
+    auto pointer = std::make_unique<receiver>();
+    verify_member(pointer);
+    expect(pointer->calls == 1);
   };
 
   "delivery keeps value arguments alive after the source is destroyed"_test = [] {

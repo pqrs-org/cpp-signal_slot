@@ -12,4 +12,5 @@ if(TARGET signal_slot_test)
 endif()
 
 add_executable(consumer main.cpp)
+target_compile_options(consumer PRIVATE -Wall -Werror -O2)
 target_link_libraries(consumer PRIVATE pqrs::signal_slot)
