@@ -96,7 +96,11 @@ class signal<void(Args...)> final {
     }
 
     void invoke(const Args&... args) override {
-      std::invoke(*handler_->function, static_cast<Args>(args)...);
+      if constexpr (std::is_member_pointer_v<Handler>) {
+        std::invoke(*handler_->function, static_cast<Args>(args)...);
+      } else {
+        (*handler_->function)(static_cast<Args>(args)...);
+      }
     }
 
     void destroy_handler() noexcept override {

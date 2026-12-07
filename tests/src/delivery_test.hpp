@@ -69,12 +69,15 @@ inline void run_delivery_test() {
           : copies(copies) {
       }
 
-      argument(const argument& other)
+      argument(const argument& other) noexcept
           : copies(other.copies) {
         ++copies;
       }
 
-      argument(argument&&) = default;
+      argument(argument&& other)
+          : copies(other.copies) {
+        throw std::runtime_error("unexpected move of a value argument");
+      }
 
       unsigned int& copies;
     };
