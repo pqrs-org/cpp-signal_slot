@@ -46,6 +46,11 @@ public:
         abort_if_active_on_this_thread(pending->subscriptions);
       }
       batch.subscriptions.swap(subscriptions_);
+      // Disable the batch under the group lock so a later reset cannot destroy
+      // captures that emit these signals while the slots are still enabled.
+      for (const auto& subscription : batch.subscriptions) {
+        subscription.disable();
+      }
       // Keep detached connections visible to callers checking for self-reset.
       if (last_pending_) {
         last_pending_->next = &batch;
@@ -56,11 +61,6 @@ public:
       last_pending_ = &batch;
     }
 
-    // Disable the whole batch before removing any slot. Removal can destroy
-    // captures that emit another signal.
-    for (const auto& subscription : batch.subscriptions) {
-      subscription.disable();
-    }
     for (const auto& subscription : batch.subscriptions) {
       subscription.unsafe_disconnect();
     }

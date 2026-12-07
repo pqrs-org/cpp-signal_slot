@@ -32,7 +32,7 @@ inline void run_connection_test() {
       auto scoped = changed.connect([&] { ++calls; });
       expect(scoped.connected());
       expect(changed() == 2);
-      scoped.reset(changed.connect([&] { calls += 10; }));
+      scoped = changed.connect([&] { calls += 10; });
       expect(changed() == 2);
       expect(calls == 13);
     }

@@ -68,6 +68,9 @@ class signal<void(Args...)> final {
         if (auto owner = owner_.lock()) {
           // The caller retains this slot until after unlocking.
           std::lock_guard lock(owner->mutex);
+          // Each removal scans and compacts the vector, so disconnecting all n
+          // slots one at a time takes O(n^2). This cost is acceptable
+          // because signals rarely have thousands of slots in typical use.
           if (std::erase_if(owner->slots,
                             [this](const auto& slot) {
                               return std::addressof(*slot) == this;
@@ -172,6 +175,9 @@ class signal<void(Args...)> final {
   private:
     state& owner_;
     // Retain nested snapshots until the outermost emission releases its lock.
+    // Each changed slot list seen by a nested emission adds a full copy.
+    // The memory cost is acceptable because changing subscriptions on every
+    // recursive emission is rare in typical use.
     emission_snapshots snapshots_;
     std::lock_guard<std::recursive_mutex> lock_;
   };

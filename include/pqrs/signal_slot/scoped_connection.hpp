@@ -26,9 +26,10 @@ public:
       : subscription_(other.release()) {
   }
 
+  // The incoming subscription can already receive callbacks during teardown.
   scoped_connection& operator=(scoped_connection&& other) noexcept {
     if (this != &other) {
-      reset(std::move(other));
+      replace(other.release());
     }
     return *this;
   }
@@ -51,19 +52,8 @@ public:
     snapshot().unsafe_disconnect();
   }
 
-  // Install the replacement after the previous handler has been destroyed.
-  void reset(scoped_connection replacement = {}) noexcept {
-    auto next = replacement.release();
-    for (;;) {
-      auto previous = snapshot();
-      // Keep the retiring subscription visible to callbacks until teardown ends.
-      previous.disconnect_and_wait();
-      std::lock_guard lock(mutex_);
-      if (subscription_.lifetime_ == previous.lifetime_) {
-        subscription_ = std::move(next);
-        return;
-      }
-    }
+  void reset() noexcept {
+    replace({});
   }
 
   // Transfers control to an explicit connection. Its destructor leaves the
@@ -75,6 +65,19 @@ public:
 
 private:
   friend class scoped_connections;
+
+  void replace(connection next) noexcept {
+    for (;;) {
+      auto previous = snapshot();
+      // Keep the retiring subscription visible to callbacks until teardown ends.
+      previous.disconnect_and_wait();
+      std::lock_guard lock(mutex_);
+      if (subscription_.lifetime_ == previous.lifetime_) {
+        subscription_ = std::move(next);
+        return;
+      }
+    }
+  }
 
   [[nodiscard]] connection snapshot() const noexcept {
     std::lock_guard lock(mutex_);
