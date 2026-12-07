@@ -357,7 +357,7 @@ inline void run_connection_test() {
   "move_only_function callbacks are checked for a target"_test = [] {
     signal<void()> changed;
     auto empty = changed.connect(std::move_only_function<void()>{});
-    auto empty_qualified = changed.connect(std::move_only_function<void() const& noexcept>{});
+    auto empty_qualified = changed.connect(std::move_only_function<void() const & noexcept>{});
     expect(!empty.connected());
     expect(!empty_qualified.connected());
     expect(changed.empty());

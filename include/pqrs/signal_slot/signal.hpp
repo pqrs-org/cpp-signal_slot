@@ -68,7 +68,12 @@ class signal<void(Args...)> final {
         if (auto owner = owner_.lock()) {
           // The caller retains this slot until after unlocking.
           std::lock_guard lock(owner->mutex);
-          std::erase_if(owner->slots, [this](const auto& slot) { return std::addressof(*slot) == this; });
+          if (std::erase_if(owner->slots,
+                            [this](const auto& slot) {
+                              return std::addressof(*slot) == this;
+                            }) != 0) {
+            owner->slots_changed = true;
+          }
         }
       }
     }
@@ -131,6 +136,7 @@ class signal<void(Args...)> final {
     std::mutex mutex;
     std::recursive_mutex emission_mutex;
     slot_list slots;
+    bool slots_changed{false}; // Protected by mutex.
     bool closed{false};
     emission_snapshots* active_emission{nullptr}; // Protected by emission_mutex.
   };
@@ -152,12 +158,15 @@ class signal<void(Args...)> final {
     }
 
     [[nodiscard]] const slot_list& take_snapshot() {
-      auto& snapshot = owner_.active_emission == &snapshots_
-                           ? snapshots_.outer
-                           : owner_.active_emission->nested.emplace_back();
       std::lock_guard lock(owner_.mutex);
-      snapshot = owner_.slots;
-      return snapshot;
+      auto& active = *owner_.active_emission;
+      if (&active == &snapshots_) {
+        active.outer = owner_.slots;
+      } else if (owner_.slots_changed) {
+        active.nested.emplace_back(owner_.slots);
+      }
+      owner_.slots_changed = false;
+      return active.nested.empty() ? active.outer : active.nested.back();
     }
 
   private:
@@ -196,6 +205,7 @@ public:
       return {};
     }
     owner->slots.push_back(subscription);
+    owner->slots_changed = true;
     return scoped_connection(connection(subscription));
   }
 
@@ -243,6 +253,7 @@ private:
       for (const auto& slot : state_->slots) {
         slot->lifetime->mark_disconnected();
       }
+      state_->slots_changed |= !state_->slots.empty();
       disconnected.swap(state_->slots);
     }
   }

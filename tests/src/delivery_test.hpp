@@ -159,16 +159,24 @@ inline void run_delivery_test() {
   "recursive delivery and disconnection"_test = [] {
     signal<void(int)> changed;
     std::vector<int> calls;
+    scoped_connection second;
     auto first = changed.connect([&](int value) {
       calls.push_back(value);
       if (value == 1) {
         expect(changed(2) == 2);
+        second.unsafe_disconnect();
+        second = changed.connect([&](int next) { calls.push_back(next * 100); });
+        expect(changed(3) == 2);
+        expect(changed(4) == 2);
+        second.unsafe_disconnect();
+        expect(changed(5) == 1);
         changed.unsafe_disconnect_all_slots();
+        expect(changed(6) == 0);
       }
     });
-    auto second = changed.connect([&](int value) { calls.push_back(value * 10); });
+    second = changed.connect([&](int value) { calls.push_back(value * 10); });
     expect(changed(1) == 1);
-    expect(calls == std::vector{1, 2, 20});
+    expect(calls == std::vector{1, 2, 20, 3, 300, 4, 400, 5});
     expect(!first.connected());
     expect(changed.empty());
   };
