@@ -122,9 +122,10 @@ public:
   }
 
   // Prefer a scoped_connection for automatic disconnection and waiting.
-  // Use this only when you deliberately need to disconnect without waiting.
-  // A callback already selected for invocation may still run. Destroying
-  // objects it borrows before it finishes can cause use-after-free.
+  // This does not wait for callback completion. A callback already selected
+  // for invocation may still run. Keep objects it borrows alive until it finishes.
+  // The handler and its captures may be destroyed synchronously on the calling
+  // thread. Release any locks their destructors may need before calling this.
   // Destroying this handle leaves the subscription in place.
   void unsafe_disconnect() const noexcept {
     if (auto state = state_.lock()) {

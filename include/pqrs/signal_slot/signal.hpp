@@ -222,8 +222,11 @@ public:
     });
   }
 
-  // Disconnects every subscription. Selected callbacks may still finish.
+  // Disconnects every subscription without waiting for callback completion.
+  // Selected callbacks may still run.
   // Keep objects those callbacks borrow alive until they have finished.
+  // Handlers and their captures may be destroyed synchronously on the calling
+  // thread. Release any locks their destructors may need before calling this.
   void unsafe_disconnect_all_slots() noexcept {
     disconnect_slots(false);
   }

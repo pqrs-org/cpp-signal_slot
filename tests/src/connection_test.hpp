@@ -353,6 +353,12 @@ inline void run_connection_test() {
     expect(observed(observer{}) == 1);
   };
 
+// As of 2026-12-07, execution is unverified on GitHub Actions (macos-latest).
+// The local arm64 check used macOS 27.2.1 (26B131), Xcode 27.2 (27B52),
+// macOS SDK 27.2, Apple Clang 21.0.0 (clang-2100.4.1.1), and libc++
+// (_LIBCPP_VERSION=220106). In C++23 mode, <functional> did not define
+// __cpp_lib_move_only_function. Keep this test so it runs automatically
+// when a future CI toolchain provides std::move_only_function.
 #if defined(__cpp_lib_move_only_function)
   "move_only_function callbacks are checked for a target"_test = [] {
     signal<void()> changed;

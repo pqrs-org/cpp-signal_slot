@@ -43,9 +43,10 @@ public:
   }
 
   // Normally, let the destructor disconnect and wait for the callback.
-  // Use this only when you deliberately need to disconnect without waiting,
-  // such as from the callback itself. A selected callback may still run.
-  // Destroying objects it borrows before it finishes can cause use-after-free.
+  // This does not wait for callback completion and can be called from the
+  // callback itself. A selected callback may still run.
+  // The handler and its captures may be destroyed synchronously on the calling
+  // thread. Release any locks their destructors may need before calling this.
   // Before destroying those objects, reset or destroy this connection from
   // outside its callback.
   void unsafe_disconnect() const noexcept {
