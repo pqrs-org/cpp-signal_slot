@@ -126,9 +126,12 @@ public:
     return false;
   }
 
-  // Idempotent. A handler already selected for invocation may finish.
+  // Prefer a scoped_connection for automatic disconnection and waiting.
+  // Use this only when you deliberately need to disconnect without waiting.
+  // A callback already selected for invocation may still run. Destroying
+  // objects it borrows before it finishes can cause use-after-free.
   // Destroying this handle leaves the subscription in place.
-  void disconnect() const noexcept {
+  void unsafe_disconnect() const noexcept {
     if (auto state = state_.lock()) {
       state->disconnect();
     }

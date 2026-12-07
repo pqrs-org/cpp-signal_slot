@@ -34,7 +34,7 @@ int main(int argc, char* argv[]) {
       auto capture = std::shared_ptr<void>(nullptr, [&](void*) { subscription.reset(); });
       subscription = changed.connect([capture] {});
       capture.reset();
-      changed.disconnect_all_slots();
+      changed.unsafe_disconnect_all_slots();
     }
 
     if (std::string_view(argv[1]) == "--scoped-connection-nested-reset") {

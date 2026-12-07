@@ -31,7 +31,7 @@ inline void run_delivery_test() {
 
     auto first = changed.connect([&](int value) {
       calls.push_back(value);
-      later.disconnect();
+      later.unsafe_disconnect();
       if (value == 1) {
         added_during_delivery = changed.connect([&](int next) { calls.push_back(next * 10); });
       }
@@ -163,7 +163,7 @@ inline void run_delivery_test() {
       calls.push_back(value);
       if (value == 1) {
         expect(changed(2) == 2);
-        changed.disconnect_all_slots();
+        changed.unsafe_disconnect_all_slots();
       }
     });
     auto second = changed.connect([&](int value) { calls.push_back(value * 10); });
@@ -189,7 +189,7 @@ inline void run_delivery_test() {
     auto counting = changed.connect([&] { ++calls; });
     expect(throws<std::runtime_error>([&] { changed(); }));
     expect(calls == 0);
-    throwing.disconnect();
+    throwing.unsafe_disconnect();
     expect(changed() == 1);
     expect(calls == 1);
   };

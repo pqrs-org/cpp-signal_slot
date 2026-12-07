@@ -41,9 +41,9 @@ inline void run_connection_test() {
     expect(calls == 14);
 
     auto explicit_connection = changed.connect([] {});
-    changed.disconnect_all_slots();
+    changed.unsafe_disconnect_all_slots();
     expect(!explicit_connection.connected());
-    explicit_connection.disconnect();
+    explicit_connection.unsafe_disconnect();
     expect(changed.empty());
     expect(changed() == 0);
     explicit_connection = changed.connect([] {});
@@ -63,7 +63,7 @@ inline void run_connection_test() {
     expect(released.connected());
     expect(changed() == 1);
     expect(calls == 1);
-    released.disconnect();
+    released.unsafe_disconnect();
     expect(changed() == 0);
   };
 
@@ -79,7 +79,7 @@ inline void run_connection_test() {
       auto destruction = destroyed.get_future();
       std::optional<scoped_connection> scoped;
       scoped.emplace(changed.connect([&] {
-        scoped->disconnect();
+        scoped->unsafe_disconnect();
         entered.count_down();
         resume.wait();
       }));
@@ -112,7 +112,7 @@ inline void run_connection_test() {
     for (int i = 0; i < 20; ++i) {
       subscription = changed.connect([&] {
         start.arrive_and_wait();
-        subscription.disconnect();
+        subscription.unsafe_disconnect();
       });
 
       std::jthread emitter([&] { changed(); });
@@ -174,7 +174,7 @@ inline void run_connection_test() {
     auto subscription = changed.connect([capture] {});
     capture.reset();
 
-    std::jthread disconnecter([&] { changed.disconnect_all_slots(); });
+    std::jthread disconnecter([&] { changed.unsafe_disconnect_all_slots(); });
     cleanup_entered.wait();
     std::promise<void> reset_finished;
     auto completion = reset_finished.get_future();
@@ -324,15 +324,15 @@ inline void run_connection_test() {
     expect(!null_function.connected());
     expect(!empty_function.connected());
     expect(changed.empty());
-    null_function.disconnect();
-    empty_function.disconnect();
+    null_function.unsafe_disconnect();
+    empty_function.unsafe_disconnect();
 
     unsigned int calls = 0;
     auto connected = changed.connect(std::function<void()>([&] { ++calls; }));
     expect(connected.connected());
     expect(changed() == 1);
     expect(calls == 1);
-    connected.disconnect();
+    connected.unsafe_disconnect();
 
     auto function = changed.connect(+[] {});
     expect(function.connected());
@@ -347,7 +347,7 @@ inline void run_connection_test() {
     auto null_member = observed.connect(member_pointer);
     expect(!null_member.connected());
     expect(observed.empty());
-    null_member.disconnect();
+    null_member.unsafe_disconnect();
     auto member = observed.connect(&observer::on_change);
     expect(member.connected());
     expect(observed(observer{}) == 1);
@@ -361,8 +361,8 @@ inline void run_connection_test() {
     expect(!empty.connected());
     expect(!empty_qualified.connected());
     expect(changed.empty());
-    empty.disconnect();
-    empty_qualified.disconnect();
+    empty.unsafe_disconnect();
+    empty_qualified.unsafe_disconnect();
 
     int calls = 0;
     auto subscription = changed.connect(std::move_only_function<void()>([&] { ++calls; }));
@@ -407,13 +407,13 @@ inline void run_connection_test() {
     });
     auto subscription = changed.connect([capture] {});
     capture.reset();
-    subscription.disconnect();
+    subscription.unsafe_disconnect();
     expect(changed() == 1);
 
     auto owner = std::make_unique<signal<void()>>();
     auto* publisher = owner.get();
     auto late_capture = std::shared_ptr<void>(nullptr, [&](void*) {
-      publisher->disconnect_all_slots();
+      publisher->unsafe_disconnect_all_slots();
       expect(!publisher->connect([] {}).connected());
     });
     auto late_subscription = owner->connect([late_capture] {});
@@ -436,8 +436,8 @@ inline void run_connection_test() {
     std::size_t invoked = 0;
     std::jthread worker([&] { invoked = changed(); });
     entered.wait();
-    first.disconnect();
-    later.disconnect();
+    first.unsafe_disconnect();
+    later.unsafe_disconnect();
     expect(changed.empty());
     release.count_down();
     worker.join();

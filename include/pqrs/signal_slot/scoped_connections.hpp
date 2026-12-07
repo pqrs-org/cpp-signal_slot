@@ -61,7 +61,7 @@ public:
       subscription.disable();
     }
     for (const auto& subscription : batch.subscriptions) {
-      subscription.disconnect();
+      subscription.unsafe_disconnect();
     }
     for (auto& subscription : batch.subscriptions) {
       subscription.reset();

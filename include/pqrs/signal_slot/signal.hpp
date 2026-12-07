@@ -63,7 +63,7 @@ class signal<void(Args...)> final {
     void disconnect() noexcept override {
       if (mark_disconnected()) {
         if (auto owner = owner_.lock()) {
-          // connection::disconnect retains this slot until after unlocking.
+          // The caller retains this slot until after unlocking.
           std::lock_guard lock(owner->mutex);
           std::erase_if(owner->slots, [this](const auto& slot) { return std::addressof(*slot) == this; });
         }
@@ -165,7 +165,8 @@ public:
   }
 
   // Disconnects every subscription. Selected callbacks may still finish.
-  void disconnect_all_slots() noexcept {
+  // Keep objects those callbacks borrow alive until they have finished.
+  void unsafe_disconnect_all_slots() noexcept {
     disconnect_slots(false);
   }
 
