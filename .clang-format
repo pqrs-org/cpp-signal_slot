@@ -3,5 +3,6 @@ ColumnLimit: 0
 DerivePointerAlignment: false
 AllowShortIfStatementsOnASingleLine: true
 AllowShortBlocksOnASingleLine: true
+AllowShortLambdasOnASingleLine: Empty
 PointerAlignment: Left
 IndentCaseLabels: true
