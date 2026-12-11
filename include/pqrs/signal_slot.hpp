@@ -103,7 +103,6 @@
 //   Keep the dispatcher available while they finish and release any locks
 //   they need before waiting.
 
-#include <pqrs/signal_slot/connection.hpp>
 #include <pqrs/signal_slot/scoped_connection.hpp>
 #include <pqrs/signal_slot/scoped_connections.hpp>
 #include <pqrs/signal_slot/signal.hpp>

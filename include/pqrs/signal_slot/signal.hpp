@@ -238,7 +238,7 @@ public:
     }
     owner->slots.push_back(subscription);
     owner->slots_changed = true;
-    return scoped_connection(connection(subscription));
+    return scoped_connection(subscription);
   }
 
   [[nodiscard]] bool empty() const {

@@ -4,11 +4,15 @@
 // Distributed under the Boost Software License, Version 1.0.
 // (See https://www.boost.org/LICENSE_1_0.txt)
 
+#include <memory>
 #include <mutex>
-#include <pqrs/signal_slot/connection.hpp>
+#include <pqrs/signal_slot/detail/connection.hpp>
 #include <utility>
 
 namespace pqrs::signal_slot {
+template <typename Signature>
+class signal;
+
 // Destruction and reset disconnect the subscription, wait for its callback
 // to finish, and destroy the handler and its captures before returning.
 // Calling either from that callback or its handler's destruction calls
@@ -17,10 +21,6 @@ namespace pqrs::signal_slot {
 class scoped_connection final {
 public:
   scoped_connection() noexcept = default;
-
-  scoped_connection(connection subscription) noexcept
-      : subscription_(std::move(subscription)) {
-  }
 
   scoped_connection(scoped_connection&& other) noexcept
       : subscription_(other.take_subscription()) {
@@ -61,14 +61,20 @@ public:
   }
 
 private:
+  template <typename>
+  friend class signal;
   friend class scoped_connections;
 
-  [[nodiscard]] connection take_subscription() noexcept {
+  explicit scoped_connection(const std::shared_ptr<detail::connection_state>& state) noexcept
+      : subscription_(state) {
+  }
+
+  [[nodiscard]] detail::connection take_subscription() noexcept {
     std::lock_guard lock(mutex_);
     return std::move(subscription_);
   }
 
-  void replace(connection next) noexcept {
+  void replace(detail::connection next) noexcept {
     for (;;) {
       auto previous = snapshot();
       // Keep the retiring subscription visible to callbacks until teardown ends.
@@ -81,7 +87,7 @@ private:
     }
   }
 
-  [[nodiscard]] connection snapshot() const noexcept {
+  [[nodiscard]] detail::connection snapshot() const noexcept {
     std::lock_guard lock(mutex_);
     return subscription_;
   }
@@ -97,6 +103,6 @@ private:
   }
 
   mutable std::mutex mutex_;
-  connection subscription_;
+  detail::connection subscription_;
 };
 } // namespace pqrs::signal_slot
