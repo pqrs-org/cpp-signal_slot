@@ -13,6 +13,7 @@
 #include <mutex>
 #include <optional>
 #include <pqrs/gsl.hpp>
+#include <pqrs/signal_slot/detail/connection_state.hpp>
 #include <pqrs/signal_slot/scoped_connection.hpp>
 #include <type_traits>
 #include <utility>
