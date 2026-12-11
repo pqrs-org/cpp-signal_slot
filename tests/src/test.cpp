@@ -15,7 +15,9 @@
 
 namespace {
 [[noreturn]] void expect_abort(auto operation) {
-  if (std::signal(SIGABRT, [](int) { std::_Exit(EXIT_SUCCESS); }) != SIG_ERR) {
+  if (std::signal(SIGABRT, [](int) {
+        std::_Exit(EXIT_SUCCESS);
+      }) != SIG_ERR) {
     operation();
   }
   std::_Exit(EXIT_FAILURE);
@@ -29,35 +31,51 @@ int main(int argc, char* argv[]) {
     if (std::string_view(argv[1]) == "--scoped-connection-self-destruction") {
       signal_slot::signal<void()> changed;
       std::optional<signal_slot::scoped_connection> scoped;
-      scoped.emplace(changed.connect([&] { expect_abort([&] { scoped.reset(); }); }));
+      scoped.emplace(changed.connect([&] {
+        expect_abort([&] {
+          scoped.reset();
+        });
+      }));
       changed();
     }
 
     if (std::string_view(argv[1]) == "--scoped-connection-capture-self-reset") {
       signal_slot::signal<void()> changed;
       signal_slot::scoped_connection subscription;
-      auto capture = std::shared_ptr<void>(nullptr, [&](void*) { subscription.reset(); });
+      auto capture = std::shared_ptr<void>(nullptr, [&](void*) {
+        subscription.reset();
+      });
       subscription = changed.connect([capture] {});
       capture.reset();
-      expect_abort([&] { changed.unsafe_disconnect_all_slots(); });
+      expect_abort([&] {
+        changed.unsafe_disconnect_all_slots();
+      });
     }
 
     if (std::string_view(argv[1]) == "--scoped-connection-nested-reset") {
       signal_slot::signal<void()> changed;
       signal_slot::scoped_connection subscription;
-      auto capture = std::shared_ptr<void>(nullptr, [&](void*) { subscription.reset(); });
+      auto capture = std::shared_ptr<void>(nullptr, [&](void*) {
+        subscription.reset();
+      });
       subscription = changed.connect([capture] {});
       capture.reset();
-      expect_abort([&] { subscription.reset(); });
+      expect_abort([&] {
+        subscription.reset();
+      });
     }
 
     if (std::string_view(argv[1]) == "--scoped-connections-nested-reset") {
       signal_slot::signal<void()> changed;
       signal_slot::scoped_connections subscriptions;
-      auto capture = std::shared_ptr<void>(nullptr, [&](void*) { subscriptions.reset(); });
+      auto capture = std::shared_ptr<void>(nullptr, [&](void*) {
+        subscriptions.reset();
+      });
       subscriptions.add(changed.connect([capture] {}));
       capture.reset();
-      expect_abort([&] { subscriptions.reset(); });
+      expect_abort([&] {
+        subscriptions.reset();
+      });
     }
 
     if (std::string_view(argv[1]) == "--scoped-connections-self-reset") {
@@ -70,9 +88,15 @@ int main(int argc, char* argv[]) {
         entered.count_down();
         resume.wait();
       }));
-      subscriptions.add(second.connect([&] { expect_abort([&] { subscriptions.reset(); }); }));
+      subscriptions.add(second.connect([&] {
+        expect_abort([&] {
+          subscriptions.reset();
+        });
+      }));
 
-      std::jthread emitter([&] { first(); });
+      std::jthread emitter([&] {
+        first();
+      });
       entered.wait();
       second();
       resume.count_down();

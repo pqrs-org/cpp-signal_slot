@@ -34,10 +34,14 @@ inline void run_delivery_test() {
       calls.push_back(value);
       later.unsafe_disconnect();
       if (value == 1) {
-        added_during_delivery = changed.connect([&](int next) { calls.push_back(next * 10); });
+        added_during_delivery = changed.connect([&](int next) {
+          calls.push_back(next * 10);
+        });
       }
     });
-    later = changed.connect([&](int) { std::abort(); });
+    later = changed.connect([&](int) {
+      std::abort();
+    });
 
     expect(changed(1) == 1);
     expect(!later.connected());
@@ -138,8 +142,12 @@ inline void run_delivery_test() {
     auto source = std::make_unique<std::string>(expected);
     std::string received;
 
-    auto first = changed.connect([&](const std::string&) { source.reset(); });
-    auto second = changed.connect([&](std::string value) { received = std::move(value); });
+    auto first = changed.connect([&](const std::string&) {
+      source.reset();
+    });
+    auto second = changed.connect([&](std::string value) {
+      received = std::move(value);
+    });
 
     expect(changed(*source) == 2);
     expect(!source);
@@ -170,7 +178,9 @@ inline void run_delivery_test() {
 
     std::size_t first_invoked = 0;
     std::size_t second_invoked = 0;
-    std::jthread first([&] { first_invoked = changed(1); });
+    std::jthread first([&] {
+      first_invoked = changed(1);
+    });
     first_entered.wait();
     std::jthread second([&] {
       second_started.count_down();
@@ -196,7 +206,9 @@ inline void run_delivery_test() {
       if (value == 1) {
         expect(changed(2) == 2);
         second.unsafe_disconnect();
-        second = changed.connect([&](int next) { calls.push_back(next * 100); });
+        second = changed.connect([&](int next) {
+          calls.push_back(next * 100);
+        });
         expect(changed(3) == 2);
         expect(changed(4) == 2);
         second.unsafe_disconnect();
@@ -205,7 +217,9 @@ inline void run_delivery_test() {
         expect(changed(6) == 0);
       }
     });
-    second = changed.connect([&](int value) { calls.push_back(value * 10); });
+    second = changed.connect([&](int value) {
+      calls.push_back(value * 10);
+    });
     expect(changed(1) == 1);
     expect(calls == std::vector{1, 2, 20, 3, 300, 4, 400, 5});
     expect(!first.connected());
@@ -256,8 +270,12 @@ inline void run_delivery_test() {
 
   "publisher can be destroyed by a callback"_test = [] {
     auto changed = std::make_unique<signal<void()>>();
-    auto first = changed->connect([&] { changed.reset(); });
-    auto later = changed->connect([] { std::abort(); });
+    auto first = changed->connect([&] {
+      changed.reset();
+    });
+    auto later = changed->connect([] {
+      std::abort();
+    });
     expect((*changed)() == 1);
     expect(!first.connected());
     expect(!later.connected());
@@ -265,10 +283,16 @@ inline void run_delivery_test() {
 
   "callback exceptions propagate"_test = [] {
     signal<void()> changed;
-    auto throwing = changed.connect([] { throw std::runtime_error("handler error"); });
+    auto throwing = changed.connect([] {
+      throw std::runtime_error("handler error");
+    });
     unsigned int calls = 0;
-    auto counting = changed.connect([&] { ++calls; });
-    expect(throws<std::runtime_error>([&] { changed(); }));
+    auto counting = changed.connect([&] {
+      ++calls;
+    });
+    expect(throws<std::runtime_error>([&] {
+      changed();
+    }));
     expect(calls == 0);
     throwing.unsafe_disconnect();
     expect(changed() == 1);

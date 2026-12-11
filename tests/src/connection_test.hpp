@@ -34,7 +34,9 @@ static_assert(connectable<signal<void(connect_receiver&)>, decltype(&connect_rec
 static_assert(!connectable<signal<void(connect_receiver&)>, decltype(&connect_receiver::value)>);
 static_assert(!connectable<signal<void(connect_receiver&)>, decltype(&connect_receiver::data)>);
 static_assert(connectable<signal<void()>, decltype([] {})>);
-static_assert(!connectable<signal<void()>, decltype([] { return 1; })>);
+static_assert(!connectable<signal<void()>, decltype([] {
+                             return 1;
+                           })>);
 static_assert(!connectable<signal<void()>, decltype([](int) {})>);
 
 inline void run_connection_test() {
@@ -45,12 +47,18 @@ inline void run_connection_test() {
     signal<void()> changed;
     unsigned int calls = 0;
     expect(changed.empty());
-    auto primary = changed.connect([&] { ++calls; });
+    auto primary = changed.connect([&] {
+      ++calls;
+    });
     {
-      auto scoped = changed.connect([&] { ++calls; });
+      auto scoped = changed.connect([&] {
+        ++calls;
+      });
       expect(scoped.connected());
       expect(changed() == 2);
-      scoped = changed.connect([&] { calls += 10; });
+      scoped = changed.connect([&] {
+        calls += 10;
+      });
       expect(changed() == 2);
       expect(calls == 13);
     }
@@ -73,7 +81,9 @@ inline void run_connection_test() {
     connection released;
     unsigned int calls = 0;
     {
-      auto scoped = changed.connect([&] { ++calls; });
+      auto scoped = changed.connect([&] {
+        ++calls;
+      });
       released = scoped.release();
       expect(!scoped.connected());
     }
@@ -102,7 +112,9 @@ inline void run_connection_test() {
         resume.wait();
       }));
 
-      std::jthread emitter([&] { changed(); });
+      std::jthread emitter([&] {
+        changed();
+      });
       entered.wait();
       std::jthread destroyer([&] {
         destruction_started.count_down();
@@ -119,8 +131,12 @@ inline void run_connection_test() {
       expect(changed.empty());
     };
 
-    verify_wait([](auto& scoped) { scoped.reset(); });
-    verify_wait([](auto& scoped) { scoped->reset(); });
+    verify_wait([](auto& scoped) {
+      scoped.reset();
+    });
+    verify_wait([](auto& scoped) {
+      scoped->reset();
+    });
   };
 
   "self-disconnection can run concurrently with reset"_test = [] {
@@ -133,7 +149,9 @@ inline void run_connection_test() {
         subscription.unsafe_disconnect();
       });
 
-      std::jthread emitter([&] { changed(); });
+      std::jthread emitter([&] {
+        changed();
+      });
       start.arrive_and_wait();
       subscription.reset();
       emitter.join();
@@ -161,7 +179,9 @@ inline void run_connection_test() {
       resume_later.wait();
     });
 
-    std::jthread emitter([&] { changed(); });
+    std::jthread emitter([&] {
+      changed();
+    });
     later_entered.wait();
     std::promise<bool> reset_finished;
     auto completion = reset_finished.get_future();
@@ -192,7 +212,9 @@ inline void run_connection_test() {
     auto subscription = changed.connect([capture] {});
     capture.reset();
 
-    std::jthread disconnecter([&] { changed.unsafe_disconnect_all_slots(); });
+    std::jthread disconnecter([&] {
+      changed.unsafe_disconnect_all_slots();
+    });
     cleanup_entered.wait();
     std::promise<void> reset_finished;
     auto completion = reset_finished.get_future();
@@ -234,7 +256,9 @@ inline void run_connection_test() {
       subscriptions.add(second.connect([capture] {}));
       capture.reset();
 
-      std::jthread emitter([&] { first(); });
+      std::jthread emitter([&] {
+        first();
+      });
       entered.wait();
       std::jthread resetter([&] {
         subscriptions.reset();
@@ -276,7 +300,9 @@ inline void run_connection_test() {
     subscriptions.add(changed.connect([first_capture] {}));
     first_capture.reset();
 
-    std::jthread first([&] { subscriptions.reset(); });
+    std::jthread first([&] {
+      subscriptions.reset();
+    });
     first_cleanup_entered.wait();
 
     auto second_capture = std::shared_ptr<void>(nullptr, [&](void*) {
@@ -346,7 +372,9 @@ inline void run_connection_test() {
     empty_function.unsafe_disconnect();
 
     unsigned int calls = 0;
-    auto connected = changed.connect(std::function<void()>([&] { ++calls; }));
+    auto connected = changed.connect(std::function<void()>([&] {
+      ++calls;
+    }));
     expect(connected.connected());
     expect(changed() == 1);
     expect(calls == 1);
@@ -389,7 +417,9 @@ inline void run_connection_test() {
     empty_qualified.unsafe_disconnect();
 
     int calls = 0;
-    auto subscription = changed.connect(std::move_only_function<void()>([&] { ++calls; }));
+    auto subscription = changed.connect(std::move_only_function<void()>([&] {
+      ++calls;
+    }));
     expect(subscription.connected());
     expect(changed() == 1);
     expect(calls == 1);
@@ -415,7 +445,9 @@ inline void run_connection_test() {
     };
 
     auto changed = std::make_unique<signal<void()>>();
-    auto earlier = changed->connect([] { std::abort(); });
+    auto earlier = changed->connect([] {
+      std::abort();
+    });
     auto later = changed->connect(handler(changed));
     expect(!changed);
     expect(!earlier.connected());
@@ -455,10 +487,14 @@ inline void run_connection_test() {
                           release.wait();
                         })
                      .release();
-    auto later = changed.connect([] { std::abort(); });
+    auto later = changed.connect([] {
+      std::abort();
+    });
 
     std::size_t invoked = 0;
-    std::jthread worker([&] { invoked = changed(); });
+    std::jthread worker([&] {
+      invoked = changed();
+    });
     entered.wait();
     first.unsafe_disconnect();
     later.unsafe_disconnect();
