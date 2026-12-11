@@ -161,6 +161,69 @@ inline void run_connection_test() {
     }
   };
 
+  "move assignment waits for the outgoing callback and its captures"_test = [] {
+    using namespace std::chrono_literals;
+
+    signal<void()> outgoing;
+    signal<void()> incoming;
+    std::latch callback_entered{1};
+    std::latch resume_callback{1};
+    std::promise<void> capture_destruction_started;
+    auto capture_destruction = capture_destruction_started.get_future();
+    std::latch resume_capture_destruction{1};
+    std::promise<void> assignment_finished;
+    auto completion = assignment_finished.get_future();
+    scoped_connection destination;
+    auto capture = std::shared_ptr<void>(nullptr, [&](void*) {
+      capture_destruction_started.set_value();
+      resume_capture_destruction.wait();
+    });
+    destination = outgoing.connect([&, capture] {
+      callback_entered.count_down();
+      resume_callback.wait();
+      destination.unsafe_disconnect();
+    });
+    capture.reset();
+    auto source = incoming.connect([] {});
+
+    std::jthread emitter([&] {
+      outgoing();
+    });
+    callback_entered.wait();
+    std::jthread assigner([&] {
+      destination = std::move(source);
+      assignment_finished.set_value();
+    });
+
+    // Wait for the assignment to disconnect the old subscription before resuming its callback.
+    const auto deadline = std::chrono::steady_clock::now() + 1s;
+    while (!outgoing.empty() && std::chrono::steady_clock::now() < deadline) {
+      std::this_thread::yield();
+    }
+    const auto disconnected_while_running = outgoing.empty();
+    const auto incoming_while_waiting = incoming();
+    const auto assignment_while_running = completion.wait_for(250ms);
+    resume_callback.count_down();
+
+    const auto destruction_started = capture_destruction.wait_for(1s);
+    const auto assignment_during_destruction = completion.wait_for(250ms);
+    resume_capture_destruction.count_down();
+    emitter.join();
+    assigner.join();
+
+    expect(disconnected_while_running);
+    expect(incoming_while_waiting == 1);
+    expect(assignment_while_running == std::future_status::timeout);
+    expect(destruction_started == std::future_status::ready);
+    expect(assignment_during_destruction == std::future_status::timeout);
+    expect(outgoing.empty());
+    expect(!source.connected());
+    expect(destination.connected());
+    expect(incoming() == 1);
+    destination.reset();
+    expect(incoming.empty());
+  };
+
   "reset destroys captures while a later callback is running"_test = [] {
     using namespace std::chrono_literals;
 
