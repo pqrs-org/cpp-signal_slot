@@ -235,6 +235,8 @@ inline void run_delivery_test() {
     std::promise<void> emission_finished;
     auto completion = emission_finished.get_future();
     auto completion_during_cleanup = std::future_status::timeout;
+    // Tearing down the handle must wait until the outer emission releases its snapshot.
+    scoped_connection nested;
 
     auto outer = changed.connect([&](int value) {
       if (value != 0) {
@@ -251,10 +253,9 @@ inline void run_delivery_test() {
         completion_during_cleanup = completion.wait_for(1s);
       });
       std::weak_ptr<void> captured = capture;
-      auto nested = changed.connect([capture, &changed](int) {
-                             changed.unsafe_disconnect_all_slots();
-                           })
-                        .release();
+      nested = changed.connect([capture, &changed](int) {
+        changed.unsafe_disconnect_all_slots();
+      });
       capture.reset();
 
       expect(changed(1) == 2);

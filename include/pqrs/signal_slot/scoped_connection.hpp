@@ -23,7 +23,7 @@ public:
   }
 
   scoped_connection(scoped_connection&& other) noexcept
-      : subscription_(other.release()) {
+      : subscription_(other.take_subscription()) {
   }
 
   // The incoming subscription can already receive callbacks while this handle
@@ -32,7 +32,7 @@ public:
   // completes.
   scoped_connection& operator=(scoped_connection&& other) noexcept {
     if (this != &other) {
-      replace(other.release());
+      replace(other.take_subscription());
     }
     return *this;
   }
@@ -60,15 +60,13 @@ public:
     replace({});
   }
 
-  // Transfers control to an explicit connection. Its destructor leaves the
-  // subscription active, and unsafe_disconnect() can return while a callback runs.
-  [[nodiscard]] connection release() noexcept {
+private:
+  friend class scoped_connections;
+
+  [[nodiscard]] connection take_subscription() noexcept {
     std::lock_guard lock(mutex_);
     return std::move(subscription_);
   }
-
-private:
-  friend class scoped_connections;
 
   void replace(connection next) noexcept {
     for (;;) {

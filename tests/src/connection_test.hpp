@@ -76,22 +76,22 @@ inline void run_connection_test() {
     expect(changed() == 1);
   };
 
-  "scoped connection release leaves the subscription connected"_test = [] {
+  "moving a scoped connection keeps the subscription connected"_test = [] {
     signal<void()> changed;
-    connection released;
     unsigned int calls = 0;
+    std::optional<scoped_connection> moved;
     {
       auto scoped = changed.connect([&] {
         ++calls;
       });
-      released = scoped.release();
+      moved.emplace(std::move(scoped));
       expect(!scoped.connected());
     }
 
-    expect(released.connected());
+    expect(moved->connected());
     expect(changed() == 1);
     expect(calls == 1);
-    released.unsafe_disconnect();
+    moved.reset();
     expect(changed() == 0);
   };
 
@@ -483,10 +483,9 @@ inline void run_connection_test() {
     std::latch entered{1};
     std::latch release{1};
     auto first = changed.connect([&] {
-                          entered.count_down();
-                          release.wait();
-                        })
-                     .release();
+      entered.count_down();
+      release.wait();
+    });
     auto later = changed.connect([] {
       std::abort();
     });
