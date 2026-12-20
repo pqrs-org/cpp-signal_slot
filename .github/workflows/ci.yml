@@ -2,9 +2,16 @@ name: CI
 
 on:
   push:
+    paths: &ci_paths
+      - '**'
+      - '!.*'
+      - '.gitmodules'
+      - '.github/**'
+      - '!vendor/vendor-package-manager'
     branches:
       - main
   pull_request:
+    paths: *ci_paths
 
 jobs:
   build:
