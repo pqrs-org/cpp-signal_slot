@@ -6,3 +6,4 @@ AllowShortBlocksOnASingleLine: true
 AllowShortLambdasOnASingleLine: Empty
 PointerAlignment: Left
 IndentCaseLabels: true
+InsertBraces: true
